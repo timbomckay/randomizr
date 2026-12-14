@@ -1,0 +1,75 @@
+# Randomizr
+
+Randomizr decides who opens the next gift at a family Christmas gathering. It runs on a TV or laptop that everyone can see, so the turn order is random and the kids stay involved the whole way through, rather than going youngest to oldest.
+
+## People and gifts
+
+**Person**:
+Someone who can take part in the draw. Has a name, and eventually a birthday, relationships and notes.
+_Avoid_: Entry, profile, item, participant
+
+**Gift count**:
+How many gifts a person has waiting to be opened. Each draw lowers it by one.
+_Avoid_: Count, quantity, gifts remaining
+
+**Starting count**:
+A person's gift count before any draws, kept so the counts can be reset for a new round.
+_Avoid_: Original count, initial count
+
+**Group**:
+A set of people who draw together, before or after another group. For example, kids under 12 draw before the adults.
+_Avoid_: Tier, bracket, age group
+
+## The draw
+
+**Draw**:
+One reveal of the person who opens the next gift.
+_Avoid_: Pick, turn, spin, roll
+
+**Draw order**:
+The full sequence of draws for a round, worked out at the start so each person's gifts are spread through it.
+_Avoid_: Stack, queue, shuffle
+
+**Bowl**:
+One slice of the draw order. Each of a person's gifts goes into a different bowl, which keeps them from opening several gifts in a row.
+_Avoid_: Bucket, round, batch
+
+**Draw history**:
+The people already drawn this round, in order.
+_Avoid_: Log, past picks
+
+**Reveal**:
+The animation that shows each drawn name.
+_Avoid_: Transition, effect
+
+## Screens and devices
+
+**Entries screen**:
+The setup screen where people and gift counts are added before presenting.
+_Avoid_: List view, setup view
+
+**Presenting**:
+The full-screen mode where draws happen in front of everyone.
+_Avoid_: Show mode, slideshow, playing
+
+**Display**:
+The device showing the presenting screen to the room, usually a TV or a laptop connected to one.
+_Avoid_: Host, screen, TV app
+
+**Remote**:
+A phone paired with the display that triggers draws.
+_Avoid_: Controller, clicker
+
+## Events (planned)
+
+**Event**:
+One gathering where gifts are opened, such as Christmas 2026.
+_Avoid_: Gathering, party, session, round
+
+**Attendee**:
+A person taking part in a particular event, with that event's gift count, RSVP and opt-outs.
+_Avoid_: Guest, member
+
+**Gift pledge**:
+An attendee's statement of which gifts they are bringing and for whom. It can be shared with others for a group gift.
+_Avoid_: Gift list, contribution

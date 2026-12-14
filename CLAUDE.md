@@ -1,0 +1,30 @@
+# Randomizr
+
+Randomizr decides who opens the next gift at our family Christmas gathering. It runs full screen on a TV, and each draw reveals who opens next. It's built for the family first, but open to anyone, and it's Christmas-only for now.
+
+- **Vocabulary:** read [GLOSSARY.md](GLOSSARY.md) before naming anything (person, gift count, draw, bowl, display, remote…). Use its terms in code, issues and commits, even where older code says "entry" or "profile".
+- **Decisions:** read [docs/adr/](docs/adr/) before proposing anything about the backend, the phone remote, hosting or offline behaviour. Add an ADR when a decision is hard to reverse and a future reader would ask why.
+- **How it works:** the [README](README.md) covers the stack, layout, the bowl-based draw order, Tailwind inside shadow DOM, and deploys.
+
+## Working on it
+
+- Draws are destructive: each one writes the lower gift count straight back to `localStorage` (the `randomizr` key). Re-seed or reset counts after testing a draw.
+- Every view renders inside shadow DOM, so accessibility-tree lookups in the browser pane can't reach inputs. Use screenshots and coordinates.
+- There are no tests and no lint. Run `npx tsc --noEmit` for type checks.
+- Pushing to `master` deploys to GitHub Pages.
+
+## Direction
+
+The roadmap lives in GitHub issues, in this order:
+
+1. **Now:** slot-machine reveal (#16), fullscreen icon (#17), accessibility (#31), reset counts (#32).
+2. **Soon:** draw history (#33), more ending phrases (#34), kids-first groups (#35: birthdays → under-12s draw first, with an "everyone together" toggle).
+3. Phone remote over WebRTC (#36, [ADR 0003](docs/adr/0003-webrtc-phone-remote.md)). It comes before the backend.
+4. Self-hosted backend with saved family data: people, events, attendees (#15, [ADR 0001](docs/adr/0001-self-hosted-backend.md)).
+5. Shared access: RSVPs, opt-outs, person details, gift pledges (#37).
+6. Secret Santa generated from family relationships (#38).
+7. 3D room reveal (#39): the camera pans between each person's gift pile in a glittery infinite space.
+8. Theming beyond Christmas (#40).
+9. PWA / mobile app (#20).
+
+The draw must always work without the server ([ADR 0002](docs/adr/0002-local-first-draw.md)).
