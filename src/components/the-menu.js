@@ -35,7 +35,9 @@ export class TheMenu extends LitElement {
     return html`
       <button class="open" @click=${this.open} aria-label="Menu" aria-haspopup="dialog">
         <svg aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z" />
+          <path
+            d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"
+          />
         </svg>
       </button>
 
