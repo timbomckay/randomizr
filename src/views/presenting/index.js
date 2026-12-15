@@ -8,51 +8,34 @@ import "../../components/the-clock.js";
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-// The reel places every name from --pos (which name is centred, fractionally)
-// and --gap (the distance between names, worked out from --pos in the
-// styles). --pos is animated, so it has to be registered as a typed property,
-// and registration is page-wide, so it happens here rather than in the styles.
-const canAnimateReel = "registerProperty" in CSS;
-if (canAnimateReel) {
-  try {
-    CSS.registerProperty({ name: "--pos", syntax: "<number>", inherits: true, initialValue: "0" });
-  } catch {
-    // already registered (a hot reload)
-  }
-}
-
-// The reel: a column of full-screen names that scrolls up from the current
-// name and eases to a stop on the person drawn. Tune the feel here.
+// The reel: a strip of full-screen names that scrolls up from the current
+// name and eases to a stop on the person drawn. Every name sits at a fixed
+// spot on the strip and the whole strip moves as one, so the only motion is a
+// single smooth scroll. Tune the feel here.
 const REEL = {
   /** names the reel travels through: the current name ... the winner */
   length: 10,
-  duration: 3800,
+  duration: 4200,
   /**
    * Eases in from rest and out to a long, gentle stop.
    *
-   * Every name is one screen tall, so if the reel moves close to a whole
-   * name per frame, the wagon-wheel effect makes it look like it's running
-   * backwards. Keep the top speed under about a quarter of a name per frame
-   * on a 30fps TV (~7.5 names a second). These settings peak at 7.4/s.
-   * More names or a shorter duration both raise that.
+   * Names look alike to the eye, so if the reel moves close to a whole name
+   * per frame, the wagon-wheel effect makes it look like it's running
+   * backwards. Keep it under about a quarter of a name per frame on a 30fps
+   * TV. These settings peak at 0.26 (0.13 at 60fps). More names, tighter
+   * spacing or a shorter duration all raise that.
    */
-  easing: "cubic-bezier(0.45, 0, 0.15, 1)",
+  easing: "cubic-bezier(0.4, 0, 0.2, 1)",
   /** motion blur at top speed; it ramps up and clears before the stop */
   blur: 10,
   /**
-   * Space between names when the reel is far from both the start and the
-   * winner, as a share of the screen height. It's never tighter than the
-   * text. Names stay full size.
+   * Space between names mid-spin, as a share of the screen height. Names are
+   * a full screen apart at the start and at the winner, closing up in
+   * between. It's never tighter than the text. Names stay full size.
    */
   spacing: 0.4,
-  /**
-   * How gradually the spacing opens back up near the start and the winner,
-   * in names. The gap follows the reel's position rather than a clock, which
-   * keeps the landing from stalling or lurching; below about 2 it can lurch.
-   * In practice, spacing 0.4 with spread 2 tightens to about half a screen
-   * mid-spin.
-   */
-  spread: 2,
+  /** how many names it takes for the spacing to close up from either end */
+  spread: 1.5,
   /** extra names above the start and below the winner, seen mid-spin */
   padding: 2,
 };
@@ -74,7 +57,10 @@ export class ThePresenting extends LitElement {
     this.history = [];
     /** @type {string | undefined} uid of the person just drawn */
     this.active = undefined;
-    /** @type {string[] | null} names on the reel while it's spinning */
+    /**
+     * @type {{ name: string, y: number }[] | null} names on the reel while
+     * it's spinning, and where each sits on the strip (px from the start)
+     */
     this.reel = null;
     /** subtitle of the name the reel starts from, fading as it leaves */
     this.leavingSubtitle = "";
@@ -118,15 +104,17 @@ export class ThePresenting extends LitElement {
   reelTemplate() {
     return html`
       <div class="reel" aria-hidden="true">
-        ${(this.reel ?? []).map(
-          (name, i) =>
-            html`<div class="cell" style="--i: ${i}">
-              <h1>${name}</h1>
-              ${i === REEL.padding && this.leavingSubtitle
-                ? html`<h2 class="leaving">${this.leavingSubtitle}</h2>`
-                : html`<h2>&nbsp;</h2>`}
-            </div>`,
-        )}
+        <div class="strip">
+          ${(this.reel ?? []).map(
+            ({ name, y }, i) =>
+              html`<div class="cell" style="transform: translateY(${y}px)">
+                <h1>${name || html`&nbsp;`}</h1>
+                ${i === REEL.padding && this.leavingSubtitle
+                  ? html`<h2 class="leaving">${this.leavingSubtitle}</h2>`
+                  : html`<h2>&nbsp;</h2>`}
+              </div>`,
+          )}
+        </div>
       </div>
     `;
   }
@@ -223,7 +211,7 @@ export class ThePresenting extends LitElement {
 
     // Always spin, even with one name left: the same person twice in a row
     // still needs to look like a fresh draw.
-    if (reducedMotion.matches || !canAnimateReel || !winner) {
+    if (reducedMotion.matches || !winner) {
       this.landedFromReel = false;
       return;
     }
@@ -246,9 +234,10 @@ export class ThePresenting extends LitElement {
     };
 
     // the run starts on whoever is on screen now, so nothing vanishes when
-    // the reel starts; then random names, never the same twice in a row where
-    // there's a choice, ending on the winner. Padding sits above and below.
-    const start = previous?.name ?? pick(undefined);
+    // the reel starts; on the first draw it starts blank, so the first name
+    // rises from the bottom of an empty screen. Then random names, never the
+    // same twice in a row where there's a choice, ending on the winner.
+    const start = previous?.name ?? "";
 
     // With exactly two names to alternate between, the reel only lands on
     // the winner without a repeat if its length suits where it starts:
@@ -269,58 +258,63 @@ export class ThePresenting extends LitElement {
       run[i] = i === 1 ? pick(run[i + 1], start) : pick(run[i + 1]);
     }
 
-    const reel = [...run];
+    // padding above the start (blank on the first draw) and below the winner
+    const reelNames = [...run];
     for (let i = 0; i < REEL.padding; i++) {
-      reel.unshift(pick(reel[0]));
-      reel.push(pick(reel.at(-1)));
+      reelNames.unshift(previous ? pick(reelNames[0]) : "");
+      reelNames.push(pick(reelNames.at(-1)));
     }
 
     const first = REEL.padding;
     const last = REEL.padding + length - 1;
 
+    // Lay the names out on the strip: a full screen apart at the start and
+    // at the winner (and in the padding), closing toward the tightest gap in
+    // between. The tightest gap is the share of the screen asked for, but
+    // never so tight that one name runs into the next (an h1 is 22.5vw with
+    // a 0.75 line height).
+    const h = this.clientHeight;
+    const textHeight = window.innerWidth * 0.225 * 0.75;
+    const tight = Math.min(h, Math.max(h * REEL.spacing, textHeight * 1.25));
+    const closeness = (/** @type {number} */ d) => 1 / (1 + (d / REEL.spread) ** 2);
+
+    /** @type {number[]} */
+    const ys = [0];
+    for (let k = 0; k < reelNames.length - 1; k++) {
+      const between = k >= first && k < last;
+      const open = Math.max(closeness(k + 0.5 - first), closeness(last - (k + 0.5)));
+      ys.push(ys[k] + (between ? tight + (h - tight) * open : h));
+    }
+    const origin = ys[first];
+
     this.leavingSubtitle = previous ? this.subtitle(previous) : "";
-    this.reel = reel;
+    this.reel = reelNames.map((name, i) => ({ name, y: ys[i] - origin }));
     this.landedFromReel = true;
     await this.updateComplete;
 
     const viewport = this.renderRoot.querySelector(".reel");
-    const text = this.renderRoot.querySelector(".cell h1");
-    if (!(viewport instanceof HTMLElement) || !(text instanceof HTMLElement)) return;
+    const strip = this.renderRoot.querySelector(".strip");
+    if (!(viewport instanceof HTMLElement) || !(strip instanceof HTMLElement)) return;
 
-    const h = viewport.clientHeight;
-    // tightest gap: the share of the screen asked for, but never so tight
-    // that one name runs into the next
-    const tight = Math.min(h, Math.max(h * REEL.spacing, text.offsetHeight * 1.25));
-
-    viewport.style.setProperty("--first", String(first));
-    viewport.style.setProperty("--last", String(last));
-    viewport.style.setProperty("--full", `${h}px`);
-    viewport.style.setProperty("--tight", `${tight}px`);
-    viewport.style.setProperty("--spread", String(REEL.spread));
-
+    const distance = ys[last] - origin;
     const timing = { duration, fill: /** @type {const} */ ("forwards") };
 
     this.spin = [
-      viewport.animate([{ "--pos": first }, { "--pos": last }], {
-        ...timing,
-        easing: REEL.easing,
-      }),
+      strip.animate(
+        [{ transform: "translateY(0)" }, { transform: `translateY(-${distance}px)` }],
+        { ...timing, easing: REEL.easing },
+      ),
       // blur builds with the speed and has cleared before the stop
       viewport.animate(
         [
           { filter: "blur(0)", easing: "ease-in" },
-          { filter: `blur(${REEL.blur}px)`, offset: 0.3, easing: "ease-out" },
+          { filter: `blur(${REEL.blur}px)`, offset: 0.35, easing: "ease-out" },
           { filter: "blur(0)", offset: 0.8 },
           { filter: "blur(0)" },
         ],
         timing,
       ),
     ];
-
-    // first draw: nothing was on screen, so fade the reel in
-    if (!previous) {
-      this.spin.push(viewport.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400 }));
-    }
 
     const spin = this.spin;
     // a cancelled spin rejects, and a skipped one has already landed
@@ -377,36 +371,27 @@ export class ThePresenting extends LitElement {
         font-weight: 600;
       }
 
-      /* Each cell lays out exactly like the landed name, with an invisible
-         subtitle, so the reel stops on the same spot the name then sits. */
+      /* The strip scrolls as one piece. Each cell is a full-screen box laid
+         out exactly like the landed name (with an invisible subtitle), placed
+         along the strip by its own translateY, so the cell at 0 sits on the
+         same spot the name then lands on. */
       .reel {
         position: absolute;
         inset: 0;
         overflow: hidden;
       }
 
-      /* --gap follows --pos: a full screen apart at the start name and at
-         the winner, closing toward --tight in between. f(d) = 1/(1+(d/s)^2)
-         of the distance d to each end, and the larger of the two wins. */
-      .reel {
-        --d0: calc((var(--pos) - var(--first)) / var(--spread));
-        --d1: calc((var(--last) - var(--pos)) / var(--spread));
-        --gap: calc(
-          var(--tight) +
-            (var(--full) - var(--tight)) *
-            max(1 / (1 + var(--d0) * var(--d0)), 1 / (1 + var(--d1) * var(--d1)))
-        );
+      .strip {
+        position: absolute;
+        inset: 0;
+        will-change: transform;
       }
 
-      /* Every cell sits on the centre line and is shifted by how far its
-         index is from --pos, times --gap. At a whole --pos the gap is a full
-         screen, so the centred cell lays out exactly like the landed name. */
       .cell {
         position: absolute;
         inset: 0;
         display: grid;
         place-content: center;
-        transform: translateY(calc((var(--i) - var(--pos)) * var(--gap)));
       }
 
       .cell h2 {
