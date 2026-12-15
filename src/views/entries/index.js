@@ -1,7 +1,7 @@
 import { LitElement, html, css } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { base } from "../../styles/base.js";
-import { getStorage, updateStorage } from "../../utils/index.js";
+import { getStorage, updateStorage, getSettings, updateSettings } from "../../utils/index.js";
 
 /** @typedef {import("../../utils/storage.js").Person} Person */
 
@@ -16,7 +16,8 @@ export class TheEntries extends LitElement {
     super();
     this.list = getStorage();
     this.name = "";
-    this.count = "1";
+    /** the default count: given to everyone at once, and to new people */
+    this.count = getSettings().defaultCount;
   }
 
   get total() {
@@ -73,7 +74,7 @@ export class TheEntries extends LitElement {
           name="count"
           type="number"
           aria-label="Gift count"
-          value=${this.count}
+          .value=${this.count}
         />
         <input
           class="new-name"
@@ -85,6 +86,23 @@ export class TheEntries extends LitElement {
           .value=${this.name}
         />
         <button class="button button--small" type="submit">Add Name</button>
+      </form>
+
+      <form class="everyone" @submit="${this.giveEveryone}">
+        <label>
+          Give everyone
+          <input
+            class="count"
+            max="99"
+            min="0"
+            name="count"
+            type="number"
+            aria-label="Gift count for everyone"
+            .value=${this.count}
+          />
+          gifts
+        </label>
+        <button class="button button--small" type="submit">Apply</button>
       </form>
 
       <div class="actions">
@@ -113,9 +131,29 @@ export class TheEntries extends LitElement {
 
     this.list = [...this.list, person];
 
-    form.reset();
+    // clear the name, keep the count for the next person
+    const nameInput = form.elements.namedItem("name");
+    if (nameInput instanceof HTMLInputElement) nameInput.value = "";
 
     updateStorage(this.list);
+  };
+
+  /**
+   * Sets every person's gift count to one number, and remembers it for next
+   * time and for people added after.
+   * @param {SubmitEvent} e
+   */
+  giveEveryone = (e) => {
+    e.preventDefault();
+
+    const data = new FormData(/** @type {HTMLFormElement} */ (e.target));
+    const count = String(Math.max(0, parseInt(String(data.get("count"))) || 0));
+
+    this.count = count;
+    this.list = this.list.map((person) => ({ ...person, count }));
+
+    updateStorage(this.list);
+    updateSettings({ defaultCount: count });
   };
 
   /** @param {Event} e */
@@ -253,6 +291,26 @@ export class TheEntries extends LitElement {
 
       .count {
         text-align: right;
+      }
+
+      .everyone {
+        justify-content: center;
+        align-items: center;
+        gap: 1rem;
+        font-size: 0.875rem;
+        font-weight: 700;
+      }
+
+      .everyone .count {
+        width: 3rem;
+        margin: 0 0.25rem;
+        border-bottom: 2px solid;
+        text-align: center;
+        outline: none;
+      }
+
+      .everyone .count:focus-visible {
+        border-color: var(--red-600);
       }
 
       .new-name {

@@ -12,9 +12,9 @@ _Avoid_: Entry, profile, item, participant
 How many gifts a person has waiting to be opened. Each draw lowers it by one.
 _Avoid_: Count, quantity, gifts remaining
 
-**Starting count**:
-A person's gift count before any draws, kept so the counts can be reset for a new round.
-_Avoid_: Original count, initial count
+**Default count**:
+The gift count given to everyone at once, to start a new round or undo a test run, and to anyone added after. Remembered between visits; a person's own count is not.
+_Avoid_: Starting count, original count, reset count
 
 **Group**:
 A set of people who draw together, before or after another group. For example, kids under 12 draw before the adults.
