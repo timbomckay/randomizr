@@ -45,8 +45,12 @@ _Avoid_: Transition, effect
 ## Screens and devices
 
 **Entries screen**:
-The setup screen where people and gift counts are added before presenting.
+The setup screen listing everyone and their gift counts, adjusted each round before presenting.
 _Avoid_: List view, setup view
+
+**Menu**:
+Opens from the top-right controls on the entries screen, for the occasional jobs: giving everyone the default count, adding a person.
+_Avoid_: Settings panel, drawer
 
 **Presenting**:
 The full-screen mode where draws happen in front of everyone.
