@@ -333,26 +333,41 @@ export class TheMenu extends LitElement {
         display: contents;
       }
 
+      /* a little ornament: red bauble, white dots, green ring */
       .open {
         display: flex;
         padding: 0.25rem;
-        border-radius: 1.5rem;
+        border: 2px solid var(--green-700);
+        border-radius: 50%;
         font-size: 1.25rem;
         color: white;
-        background: rgb(0 0 0 / 0.5);
-        opacity: 0.75;
+        background: radial-gradient(circle at 35% 30%, var(--red-500), var(--red-800));
+        box-shadow:
+          0 0 0 2px white,
+          0 2px 6px rgb(0 0 0 / 0.3);
         outline: none;
+        transition: transform 150ms ease, box-shadow 150ms ease;
       }
 
       .open:hover,
       .open:focus-visible,
       .open[aria-expanded="true"] {
-        background: black;
-        opacity: 1;
+        transform: scale(1.08);
+        box-shadow:
+          0 0 0 2px white,
+          0 0 0 4px var(--green-700),
+          0 2px 8px rgb(0 0 0 / 0.35);
       }
 
-      .open:focus-visible {
-        box-shadow: 0 0 0 2px white;
+      @media (prefers-reduced-motion: reduce) {
+        .open {
+          transition: none;
+        }
+        .open:hover,
+        .open:focus-visible,
+        .open[aria-expanded="true"] {
+          transform: none;
+        }
       }
 
       /* the dropdown: a popover in the top layer, pinned under the button */
