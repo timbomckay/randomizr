@@ -28,8 +28,22 @@ const REEL = {
    * here, 0.21 per frame at 30fps.
    */
   speedUp: 0.2,
-  /** motion blur at top speed; it ramps up and clears before the stop */
-  blur: 10,
+  /**
+   * Focus, as in a scroll highlight: the name crossing the middle of the
+   * screen is sharp and bright, and names dim and blur the further they are
+   * from it, fully by `focusRange` of a screen away. At the stop the names
+   * either side are a full screen off, so the winner is alone on screen.
+   */
+  focusRange: 0.5,
+  /** how dim a name out of focus gets (0 is invisible) */
+  dim: 0.2,
+  /** how blurred a name out of focus gets, in px */
+  focusBlur: 8,
+  /**
+   * extra motion blur on every name at top speed, gone well before the stop;
+   * it also hides the wagon-wheel effect
+   */
+  blur: 6,
   /**
    * Space between names mid-spin, as a share of the screen height. Names are
    * a full screen apart at the start and at the winner, closing up in
@@ -51,6 +65,7 @@ const REEL = {
  * @param {number} up
  */
 function wheel(t, up) {
+  t = Math.min(1, Math.max(0, t));
   // area under the speed curve, so the result ends at exactly 1
   const area = up / 2 + (1 - up) / 2;
   if (t <= up) {
@@ -88,6 +103,8 @@ export class ThePresenting extends LitElement {
     this.reel = null;
     /** index of the reel cell that holds the ending, if the reel ends on it */
     this.endingCell = -1;
+    /** @type {(t: number) => void} applies the reel's focus at a point in the spin */
+    this._paintFocus = () => {};
     /** @type {Animation[]} */
     this.spin = [];
     /** whether the last draw landed off the reel, or should fade in */
@@ -318,9 +335,8 @@ export class ThePresenting extends LitElement {
     this.landedFromReel = true;
     await this.updateComplete;
 
-    const viewport = this.renderRoot.querySelector(".reel");
     const strip = this.renderRoot.querySelector(".strip");
-    if (!(viewport instanceof HTMLElement) || !(strip instanceof HTMLElement)) return;
+    if (!(strip instanceof HTMLElement)) return;
 
     // Keyframes sampled from the wheel curve, in names, then turned into
     // pixels along the strip: the speed the eye reads follows the curve
@@ -332,21 +348,41 @@ export class ThePresenting extends LitElement {
     });
     const timing = { duration, fill: /** @type {const} */ ("forwards") };
 
-    this.spin = [
-      strip.animate(scroll, timing),
-      // blur builds with the speed and has cleared before the stop
-      viewport.animate(
-        [
-          { filter: "blur(0)", easing: "ease-in" },
-          { filter: `blur(${REEL.blur}px)`, offset: REEL.speedUp, easing: "ease-out" },
-          { filter: "blur(0)", offset: 0.75 },
-          { filter: "blur(0)" },
-        ],
-        timing,
-      ),
-    ];
-
+    this.spin = [strip.animate(scroll, timing)];
     const spin = this.spin;
+
+    // Focus is worked out per frame from the spin's own clock, so it always
+    // matches where the strip is drawn. Names more than a screen and a half
+    // away are off screen and skipped.
+    const cells = [...this.renderRoot.querySelectorAll(".cell")].filter(
+      (c) => c instanceof HTMLElement,
+    );
+    const ys = this.reel.map((c) => c.y);
+    /** @param {number} t time through the spin, 0 to 1 */
+    this._paintFocus = (t) => {
+      const offset = at(first + wheel(t, REEL.speedUp) * (last - first)) - origin;
+      // speed as a share of top speed, squared so the motion blur clears early
+      const speed =
+        t <= REEL.speedUp
+          ? 3 * (t / REEL.speedUp) ** 2 - 2 * (t / REEL.speedUp) ** 3
+          : 1 - (t - REEL.speedUp) / (1 - REEL.speedUp);
+      const motion = REEL.blur * Math.max(0, speed) ** 2;
+      cells.forEach((cell, i) => {
+        const away = Math.abs(ys[i] - offset) / h;
+        if (away > 1.5) return;
+        const u = Math.min(1, away / REEL.focusRange);
+        cell.style.opacity = String(1 - (1 - REEL.dim) * u);
+        const blur = Math.max(REEL.focusBlur * u, motion);
+        cell.style.filter = blur > 0.1 ? `blur(${blur.toFixed(1)}px)` : "";
+      });
+    };
+    const paint = () => {
+      if (spin !== this.spin) return;
+      this._paintFocus(Number(spin[0].currentTime ?? 0) / duration);
+      requestAnimationFrame(paint);
+    };
+    paint();
+
     // a cancelled spin rejects, and a skipped one has already landed
     spin[0].finished.then(() => spin === this.spin && this._land()).catch(() => {});
   }
