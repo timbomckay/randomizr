@@ -12,12 +12,19 @@ const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 // on the person drawn. Tune the feel here.
 const REEL = {
   /** names that pass by, including the one it lands on */
-  length: 24,
-  duration: 2800,
-  /** fast start, long gentle stop */
-  easing: "cubic-bezier(0.12, 0.8, 0.2, 1)",
+  length: 10,
+  duration: 3400,
+  /**
+   * Gentle start, long stop. Every name is one screen tall, so if the reel
+   * moves close to a whole name per frame, the wagon-wheel effect makes it
+   * look like it's running backwards. Keep the top speed under about a
+   * quarter of a name per frame on a 30fps TV (~7.5 names a second). These
+   * settings peak at 7.5/s, about half a second in. More names or a shorter
+   * duration both raise that.
+   */
+  easing: "cubic-bezier(0.3, 0.7, 0.2, 1)",
   /** motion blur at full speed, clearing as the reel slows */
-  blur: 16,
+  blur: 10,
 };
 
 const DRAW_KEYS = new Set([" ", "Enter", "ArrowRight"]);
