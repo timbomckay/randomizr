@@ -342,9 +342,7 @@ export class TheMenu extends LitElement {
         font-size: 1.25rem;
         color: white;
         background: radial-gradient(circle at 35% 30%, var(--red-500), var(--red-800));
-        box-shadow:
-          0 0 0 2px white,
-          0 2px 6px rgb(0 0 0 / 0.3);
+        box-shadow: 0 2px 6px rgb(0 0 0 / 0.3);
         outline: none;
         transition: transform 150ms ease, box-shadow 150ms ease;
       }
@@ -353,10 +351,7 @@ export class TheMenu extends LitElement {
       .open:focus-visible,
       .open[aria-expanded="true"] {
         transform: scale(1.08);
-        box-shadow:
-          0 0 0 2px white,
-          0 0 0 4px var(--green-700),
-          0 2px 8px rgb(0 0 0 / 0.35);
+        box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
       }
 
       @media (prefers-reduced-motion: reduce) {
