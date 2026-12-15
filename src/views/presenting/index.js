@@ -14,8 +14,8 @@ const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 // single smooth scroll. Tune the feel here.
 const REEL = {
   /** names the reel travels through: the current name ... the winner */
-  length: 14,
-  duration: 4200,
+  length: 13,
+  duration: 3400,
   /**
    * The motion is set by how fast names pass the middle of the screen, the
    * speed the eye actually reads, like a prize wheel: it speeds up smoothly
@@ -24,8 +24,8 @@ const REEL = {
    * Names look alike to the eye, so if the reel moves close to a whole name
    * per frame, the wagon-wheel effect makes it look like it's running
    * backwards. Keep it under about a quarter of a name per frame on a 30fps
-   * TV. The top speed is 2 × (length - 1) / duration: 6.2 names a second
-   * here, 0.21 per frame at 30fps.
+   * TV. The top speed is 2 × (length - 1) / duration: 7.1 names a second
+   * here, 0.24 per frame at 30fps.
    */
   speedUp: 0.2,
   /**
