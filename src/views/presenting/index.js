@@ -8,50 +8,52 @@ import "../../components/the-clock.js";
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-// The reel positions every name from two animated custom properties: --pos
-// (which name is centred, fractionally) and --gap (distance between names).
-// They have to be registered as typed properties to animate smoothly, and
-// registration is page-wide, so it happens here rather than in the styles.
+// The reel places every name from --pos (which name is centred, fractionally)
+// and --gap (the distance between names, worked out from --pos in the
+// styles). --pos is animated, so it has to be registered as a typed property,
+// and registration is page-wide, so it happens here rather than in the styles.
 const canAnimateReel = "registerProperty" in CSS;
 if (canAnimateReel) {
-  for (const [name, syntax, initialValue] of [
-    ["--pos", "<number>", "0"],
-    ["--gap", "<length>", "0px"],
-  ]) {
-    try {
-      CSS.registerProperty({ name, syntax, inherits: true, initialValue });
-    } catch {
-      // already registered (a hot reload)
-    }
+  try {
+    CSS.registerProperty({ name: "--pos", syntax: "<number>", inherits: true, initialValue: "0" });
+  } catch {
+    // already registered (a hot reload)
   }
 }
 
-// The reel: a column of full-screen names that scrolls up and eases to a stop
-// on the person drawn. Tune the feel here.
+// The reel: a column of full-screen names that scrolls up from the current
+// name and eases to a stop on the person drawn. Tune the feel here.
 const REEL = {
-  /** names that pass by, including the one it lands on */
+  /** names the reel travels through: the current name ... the winner */
   length: 10,
-  duration: 3400,
+  duration: 3800,
   /**
-   * Gentle start, long stop. Every name is one screen tall, so if the reel
-   * moves close to a whole name per frame, the wagon-wheel effect makes it
-   * look like it's running backwards. Keep the top speed under about a
-   * quarter of a name per frame on a 30fps TV (~7.5 names a second). These
-   * settings peak at 7.5/s, about half a second in. More names or a shorter
-   * duration both raise that.
+   * Eases in from rest and out to a long, gentle stop.
+   *
+   * Every name is one screen tall, so if the reel moves close to a whole
+   * name per frame, the wagon-wheel effect makes it look like it's running
+   * backwards. Keep the top speed under about a quarter of a name per frame
+   * on a 30fps TV (~7.5 names a second). These settings peak at 7.4/s.
+   * More names or a shorter duration both raise that.
    */
-  easing: "cubic-bezier(0.3, 0.7, 0.2, 1)",
-  /** motion blur at full speed, clearing as the reel slows */
+  easing: "cubic-bezier(0.45, 0, 0.15, 1)",
+  /** motion blur at top speed; it ramps up and clears before the stop */
   blur: 10,
   /**
-   * Space between names at full speed, as a share of the screen height
-   * (1 = a full screen apart the whole time). Names stay full size; only the
-   * gap tightens, then opens back up for the landing. It never gets tighter
-   * than the text itself. Spacing doesn't change names-per-frame, so it
-   * doesn't affect the wagon-wheel limit above.
+   * Space between names when the reel is far from both the start and the
+   * winner, as a share of the screen height. It's never tighter than the
+   * text. Names stay full size.
    */
   spacing: 0.4,
-  /** extra names above the first and below the winner, seen when tightened */
+  /**
+   * How gradually the spacing opens back up near the start and the winner,
+   * in names. The gap follows the reel's position rather than a clock, which
+   * keeps the landing from stalling or lurching; below about 2 it can lurch.
+   * In practice, spacing 0.4 with spread 2 tightens to about half a screen
+   * mid-spin.
+   */
+  spread: 2,
+  /** extra names above the start and below the winner, seen mid-spin */
   padding: 2,
 };
 
@@ -74,6 +76,8 @@ export class ThePresenting extends LitElement {
     this.active = undefined;
     /** @type {string[] | null} names on the reel while it's spinning */
     this.reel = null;
+    /** subtitle of the name the reel starts from, fading as it leaves */
+    this.leavingSubtitle = "";
     /** @type {Animation[]} */
     this.spin = [];
     /** whether the last draw landed off the reel, or should fade in */
@@ -118,7 +122,9 @@ export class ThePresenting extends LitElement {
           (name, i) =>
             html`<div class="cell" style="--i: ${i}">
               <h1>${name}</h1>
-              <h2>&nbsp;</h2>
+              ${i === REEL.padding && this.leavingSubtitle
+                ? html`<h2 class="leaving">${this.leavingSubtitle}</h2>`
+                : html`<h2>&nbsp;</h2>`}
             </div>`,
         )}
       </div>
@@ -187,6 +193,7 @@ export class ThePresenting extends LitElement {
   };
 
   _draw() {
+    const previous = this.identity;
     this.active = this.stack.next().value ?? undefined;
 
     if (this.active == null) return;
@@ -201,11 +208,14 @@ export class ThePresenting extends LitElement {
 
     updateStorage(this.list);
 
-    this._reveal(target?.name ?? "");
+    this._reveal(target?.name ?? "", previous);
   }
 
-  /** @param {string} winner */
-  async _reveal(winner) {
+  /**
+   * @param {string} winner
+   * @param {Person | undefined} previous the person on screen before this draw
+   */
+  async _reveal(winner, previous) {
     // names still in play, plus whoever was just drawn (who may be on 0 now)
     const names = this.list
       .filter((p) => Number(p.count) > 0 || p.uid === this.active)
@@ -216,20 +226,31 @@ export class ThePresenting extends LitElement {
       return;
     }
 
-    // a random run of names that never repeats back to back: padding, the
-    // spin itself ending on the winner, then padding below it
     /** @param {string | undefined} not */
     const pick = (not) => {
       const options = names.filter((n) => n !== not);
       return options[Math.floor(Math.random() * options.length)];
     };
-    const reel = [winner];
-    while (reel.length < REEL.length + REEL.padding) reel.unshift(pick(reel[0]));
-    for (let i = 0; i < REEL.padding; i++) reel.push(pick(reel.at(-1)));
+
+    // the run starts on whoever is on screen now, so nothing vanishes when
+    // the reel starts; then random names, never the same twice in a row,
+    // ending on the winner. Padding sits above and below for mid-spin.
+    const start = previous?.name ?? pick(undefined);
+    const run = [start];
+    while (run.length < REEL.length - 1) run.push(pick(run.at(-1)));
+    if (run.at(-1) === winner) run[run.length - 1] = pick(winner);
+    run.push(winner);
+
+    const reel = [...run];
+    for (let i = 0; i < REEL.padding; i++) {
+      reel.unshift(pick(reel[0]));
+      reel.push(pick(reel.at(-1)));
+    }
 
     const first = REEL.padding;
     const last = REEL.padding + REEL.length - 1;
 
+    this.leavingSubtitle = previous ? this.subtitle(previous) : "";
     this.reel = reel;
     this.landedFromReel = true;
     await this.updateComplete;
@@ -243,26 +264,35 @@ export class ThePresenting extends LitElement {
     // that one name runs into the next
     const tight = Math.min(h, Math.max(h * REEL.spacing, text.offsetHeight * 1.25));
 
+    viewport.style.setProperty("--first", String(first));
+    viewport.style.setProperty("--last", String(last));
+    viewport.style.setProperty("--full", `${h}px`);
+    viewport.style.setProperty("--tight", `${tight}px`);
+    viewport.style.setProperty("--spread", String(REEL.spread));
+
+    const timing = { duration: REEL.duration, fill: /** @type {const} */ ("forwards") };
+
     this.spin = [
+      viewport.animate([{ "--pos": first }, { "--pos": last }], {
+        ...timing,
+        easing: REEL.easing,
+      }),
+      // blur builds with the speed and has cleared before the stop
       viewport.animate(
         [
-          { "--pos": first, filter: `blur(${REEL.blur}px)` },
-          { "--pos": last, filter: "blur(0)" },
+          { filter: "blur(0)", easing: "ease-in" },
+          { filter: `blur(${REEL.blur}px)`, offset: 0.3, easing: "ease-out" },
+          { filter: "blur(0)", offset: 0.8 },
+          { filter: "blur(0)" },
         ],
-        { duration: REEL.duration, easing: REEL.easing, fill: "forwards" },
-      ),
-      // tighten by the time it's at full speed, hold, then open back up to a
-      // full screen per name while it slows
-      viewport.animate(
-        [
-          { "--gap": `${h}px`, easing: "ease-in-out" },
-          { "--gap": `${tight}px`, offset: 0.2 },
-          { "--gap": `${tight}px`, offset: 0.5, easing: "ease-in-out" },
-          { "--gap": `${h}px` },
-        ],
-        { duration: REEL.duration, fill: "forwards" },
+        timing,
       ),
     ];
+
+    // first draw: nothing was on screen, so fade the reel in
+    if (!previous) {
+      this.spin.push(viewport.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400 }));
+    }
 
     const spin = this.spin;
     // a cancelled spin rejects, and a skipped one has already landed
@@ -327,9 +357,22 @@ export class ThePresenting extends LitElement {
         overflow: hidden;
       }
 
+      /* --gap follows --pos: a full screen apart at the start name and at
+         the winner, closing toward --tight in between. f(d) = 1/(1+(d/s)^2)
+         of the distance d to each end, and the larger of the two wins. */
+      .reel {
+        --d0: calc((var(--pos) - var(--first)) / var(--spread));
+        --d1: calc((var(--last) - var(--pos)) / var(--spread));
+        --gap: calc(
+          var(--tight) +
+            (var(--full) - var(--tight)) *
+            max(1 / (1 + var(--d0) * var(--d0)), 1 / (1 + var(--d1) * var(--d1)))
+        );
+      }
+
       /* Every cell sits on the centre line and is shifted by how far its
-         index is from --pos, times --gap. At a whole --pos and a full-screen
-         --gap, the centred cell lays out exactly like the landed name. */
+         index is from --pos, times --gap. At a whole --pos the gap is a full
+         screen, so the centred cell lays out exactly like the landed name. */
       .cell {
         position: absolute;
         inset: 0;
@@ -340,6 +383,17 @@ export class ThePresenting extends LitElement {
 
       .cell h2 {
         visibility: hidden;
+      }
+
+      .cell h2.leaving {
+        visibility: visible;
+        animation: fade-out 300ms ease-out forwards;
+      }
+
+      @keyframes fade-out {
+        to {
+          opacity: 0;
+        }
       }
 
       .fade {
