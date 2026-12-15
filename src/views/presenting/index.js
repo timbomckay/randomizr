@@ -8,6 +8,24 @@ import "../../components/the-clock.js";
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
+// The reel positions every name from two animated custom properties: --pos
+// (which name is centred, fractionally) and --gap (distance between names).
+// They have to be registered as typed properties to animate smoothly, and
+// registration is page-wide, so it happens here rather than in the styles.
+const canAnimateReel = "registerProperty" in CSS;
+if (canAnimateReel) {
+  for (const [name, syntax, initialValue] of [
+    ["--pos", "<number>", "0"],
+    ["--gap", "<length>", "0px"],
+  ]) {
+    try {
+      CSS.registerProperty({ name, syntax, inherits: true, initialValue });
+    } catch {
+      // already registered (a hot reload)
+    }
+  }
+}
+
 // The reel: a column of full-screen names that scrolls up and eases to a stop
 // on the person drawn. Tune the feel here.
 const REEL = {
@@ -26,13 +44,14 @@ const REEL = {
   /** motion blur at full speed, clearing as the reel slows */
   blur: 10,
   /**
-   * How far the reel zooms out while it's fast (1 = no zoom), so several
-   * names are on screen at once. It zooms back to full size for the landing.
-   * Zooming doesn't change names-per-frame, so it doesn't affect the
-   * wagon-wheel limit above.
+   * Space between names at full speed, as a share of the screen height
+   * (1 = a full screen apart the whole time). Names stay full size; only the
+   * gap tightens, then opens back up for the landing. It never gets tighter
+   * than the text itself. Spacing doesn't change names-per-frame, so it
+   * doesn't affect the wagon-wheel limit above.
    */
-  zoom: 0.4,
-  /** extra names above the first and below the winner, seen when zoomed out */
+  spacing: 0.4,
+  /** extra names above the first and below the winner, seen when tightened */
   padding: 2,
 };
 
@@ -95,17 +114,13 @@ export class ThePresenting extends LitElement {
   reelTemplate() {
     return html`
       <div class="reel" aria-hidden="true">
-        <div class="zoom">
-        <div class="strip">
-          ${(this.reel ?? []).map(
-            (name) =>
-              html`<div class="cell">
-                <h1>${name}</h1>
-                <h2>&nbsp;</h2>
-              </div>`,
-          )}
-        </div>
-        </div>
+        ${(this.reel ?? []).map(
+          (name, i) =>
+            html`<div class="cell" style="--i: ${i}">
+              <h1>${name}</h1>
+              <h2>&nbsp;</h2>
+            </div>`,
+        )}
       </div>
     `;
   }
@@ -196,7 +211,7 @@ export class ThePresenting extends LitElement {
       .filter((p) => Number(p.count) > 0 || p.uid === this.active)
       .map((p) => p.name);
 
-    if (reducedMotion.matches || names.length < 2) {
+    if (reducedMotion.matches || !canAnimateReel || names.length < 2) {
       this.landedFromReel = false;
       return;
     }
@@ -220,31 +235,30 @@ export class ThePresenting extends LitElement {
     await this.updateComplete;
 
     const viewport = this.renderRoot.querySelector(".reel");
-    const zoom = this.renderRoot.querySelector(".zoom");
-    const strip = this.renderRoot.querySelector(".strip");
-    if (!(viewport instanceof HTMLElement) || !(zoom instanceof HTMLElement)) return;
-    if (!(strip instanceof HTMLElement)) return;
+    const text = this.renderRoot.querySelector(".cell h1");
+    if (!(viewport instanceof HTMLElement) || !(text instanceof HTMLElement)) return;
 
     const h = viewport.clientHeight;
-    /** @type {KeyframeAnimationOptions} */
-    const timing = { duration: REEL.duration, easing: REEL.easing, fill: "forwards" };
+    // tightest gap: the share of the screen asked for, but never so tight
+    // that one name runs into the next
+    const tight = Math.min(h, Math.max(h * REEL.spacing, text.offsetHeight * 1.25));
 
     this.spin = [
-      strip.animate(
+      viewport.animate(
         [
-          { transform: `translateY(-${first * h}px)` },
-          { transform: `translateY(-${last * h}px)` },
+          { "--pos": first, filter: `blur(${REEL.blur}px)` },
+          { "--pos": last, filter: "blur(0)" },
         ],
-        timing,
+        { duration: REEL.duration, easing: REEL.easing, fill: "forwards" },
       ),
-      viewport.animate([{ filter: `blur(${REEL.blur}px)` }, { filter: "blur(0)" }], timing),
-      // out by the time it's at full speed, hold, then back in while it slows
-      zoom.animate(
+      // tighten by the time it's at full speed, hold, then open back up to a
+      // full screen per name while it slows
+      viewport.animate(
         [
-          { transform: "scale(1)", easing: "ease-in-out" },
-          { transform: `scale(${REEL.zoom})`, offset: 0.2 },
-          { transform: `scale(${REEL.zoom})`, offset: 0.5, easing: "ease-in-out" },
-          { transform: "scale(1)" },
+          { "--gap": `${h}px`, easing: "ease-in-out" },
+          { "--gap": `${tight}px`, offset: 0.2 },
+          { "--gap": `${tight}px`, offset: 0.5, easing: "ease-in-out" },
+          { "--gap": `${h}px` },
         ],
         { duration: REEL.duration, fill: "forwards" },
       ),
@@ -311,18 +325,17 @@ export class ThePresenting extends LitElement {
         position: absolute;
         inset: 0;
         overflow: hidden;
-        container-type: size;
       }
 
-      .zoom {
+      /* Every cell sits on the centre line and is shifted by how far its
+         index is from --pos, times --gap. At a whole --pos and a full-screen
+         --gap, the centred cell lays out exactly like the landed name. */
+      .cell {
         position: absolute;
         inset: 0;
-      }
-
-      .cell {
         display: grid;
         place-content: center;
-        height: 100cqh;
+        transform: translateY(calc((var(--i) - var(--pos)) * var(--gap)));
       }
 
       .cell h2 {
