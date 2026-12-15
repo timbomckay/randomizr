@@ -398,7 +398,7 @@ export class ThePresenting extends LitElement {
     if (e.key === "Escape") {
       this.end();
     } else if (DRAW_KEYS.has(e.key)) {
-      // a button tabbed to (close, fullscreen) keeps its own Enter/Space.
+      // a button tabbed to (the menu and its items) keeps its own Enter/Space.
       // Mouse clicks don't leave focus behind: see blurAfterClick in the-app.
       if (e.composedPath()[0] instanceof HTMLButtonElement) return;
       e.preventDefault();

@@ -1,17 +1,39 @@
-import { LitElement, html, css } from "lit";
+import { LitElement, html, css, nothing } from "lit";
 import { base } from "../styles/base.js";
 import { getStorage, updateStorage, getSettings, updateSettings } from "../utils/index.js";
 
 /** @typedef {import("../utils/storage.js").Person} Person */
 
+const ICONS = {
+  more: "M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z",
+  gifts:
+    "M20 6h-2.18c.11-.31.18-.65.18-1 0-1.66-1.34-3-3-3-1.05 0-1.96.54-2.5 1.35l-.5.67-.5-.68C10.96 2.54 10.05 2 9 2 7.34 2 6 3.34 6 5c0 .35.07.69.18 1H4c-1.11 0-1.99.89-1.99 2L2 19c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-5-2c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zM9 4c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm11 15H4v-2h16v2zm0-5H4V8h5.08L7 10.83 8.62 12 11 8.76l1-1.36 1 1.36L15.38 12 17 10.83 14.92 8H20v6z",
+  people:
+    "M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z",
+  enterFullscreen: "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z",
+  exitFullscreen: "M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z",
+  back: "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z",
+  close:
+    "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
+};
+
+/** @param {string} d */
+const icon = (d) => html`<svg aria-hidden="true" viewBox="0 0 24 24"><path d=${d} /></svg>`;
+
 /**
- * The menu button by the fullscreen icon, and the dialog it opens for the
- * things you do now and then rather than every round: give everyone a
- * default count, add and remove people. Fires `change` after it changes the people,
- * so the list can reload.
+ * The ⋮ button in the top-right corner, its dropdown, and the dialogs the
+ * dropdown opens. While presenting it offers only full screen and the way
+ * back to the list; changing gifts or people mid-game would break the draw.
+ *
+ * Fires `change` after it changes the people, so the list can reload, and
+ * `back` for "Back to the list".
  */
 export class TheMenu extends LitElement {
   static properties = {
+    presenting: { type: Boolean },
+    fullscreen: { state: true },
+    expanded: { state: true },
+    view: { state: true },
     count: { state: true },
     added: { state: true },
     people: { state: true },
@@ -19,111 +41,179 @@ export class TheMenu extends LitElement {
 
   constructor() {
     super();
+    /** whether the app is presenting, which trims the menu */
+    this.presenting = false;
+    this.fullscreen = document.fullscreenElement != null;
+    /** whether the dropdown is open */
+    this.expanded = false;
+    /** @type {"gifts" | "people"} which dialog is showing */
+    this.view = "gifts";
     /** the default count: given to everyone at once, and to new people */
     this.count = getSettings().defaultCount;
     /** name of the person just added, shown as a confirmation */
     this.added = "";
-    /** @type {Person[]} everyone, re-read whenever the menu opens */
+    /** @type {Person[]} everyone, re-read whenever the people dialog opens */
     this.people = [];
+    /** set when a press outside the open dropdown is only closing it */
+    this.dismissing = false;
   }
 
   get dialog() {
     return /** @type {HTMLDialogElement} */ (this.renderRoot.querySelector("dialog"));
   }
 
+  get dropdown() {
+    return /** @type {HTMLElement} */ (this.renderRoot.querySelector("[popover]"));
+  }
+
+  /** asks the dropdown itself: its toggle event only arrives a moment later */
+  get isOpen() {
+    return this.dropdown?.matches(":popover-open") ?? false;
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    document.addEventListener("fullscreenchange", this.syncFullscreen);
+    // capture, so these run before presenting's own listeners on the window
+    window.addEventListener("pointerdown", this.notePress, true);
+    window.addEventListener("click", this.swallowDismiss, true);
+    window.addEventListener("keydown", this.swallowEscape, true);
+  }
+
+  disconnectedCallback() {
+    document.removeEventListener("fullscreenchange", this.syncFullscreen);
+    window.removeEventListener("pointerdown", this.notePress, true);
+    window.removeEventListener("click", this.swallowDismiss, true);
+    window.removeEventListener("keydown", this.swallowEscape, true);
+    super.disconnectedCallback();
+  }
+
   render() {
     return html`
-      <button class="open" @click=${this.open} aria-label="Menu" aria-haspopup="dialog">
-        <svg aria-hidden="true" viewBox="0 0 24 24">
-          <path
-            d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"
-          />
-        </svg>
+      <button
+        class="open"
+        aria-label="Menu"
+        aria-haspopup="menu"
+        aria-expanded=${this.expanded}
+        @click=${this.toggleDropdown}
+      >
+        ${icon(ICONS.more)}
       </button>
+
+      <div popover @toggle=${this.syncExpanded}>
+        ${
+          this.presenting
+            ? nothing
+            : html`
+                <button class="item" @click=${() => this.show("gifts")}>
+                  ${icon(ICONS.gifts)} Reset gifts
+                </button>
+                <button class="item" @click=${() => this.show("people")}>
+                  ${icon(ICONS.people)} People
+                </button>
+                <hr />
+              `
+        }
+        <button class="item" @click=${this.toggleFullscreen}>
+          ${
+            this.fullscreen
+              ? html`${icon(ICONS.exitFullscreen)} Exit full screen`
+              : html`${icon(ICONS.enterFullscreen)} Full screen`
+          }
+        </button>
+        ${
+          this.presenting
+            ? html`<button class="item" @click=${this.back}>
+                ${icon(ICONS.back)} Back to the list
+              </button>`
+            : nothing
+        }
+      </div>
 
       <dialog aria-labelledby="menu-title" @click=${this.closeOnBackdrop}>
         <header>
-          <h2 id="menu-title">Menu</h2>
-          <button class="close" @click=${this.close} aria-label="Close menu">
-            <svg aria-hidden="true" viewBox="0 0 24 24">
-              <path
-                d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
-              />
-            </svg>
+          <h2 id="menu-title">${this.view === "gifts" ? "Reset gifts" : "People"}</h2>
+          <button class="close" @click=${this.close} aria-label="Close">
+            ${icon(ICONS.close)}
           </button>
         </header>
-
-        <section>
-          <h3>Give everyone</h3>
-          <p>Sets every count at once, for a new year or after a test run.</p>
-          <form @submit=${this.giveEveryone}>
-            <label>
-              <input
-                class="count"
-                type="number"
-                name="count"
-                min="0"
-                max="99"
-                aria-label="Gifts for everyone"
-                .value=${this.count}
-              />
-              gifts each
-            </label>
-            <button class="button" type="submit">Apply</button>
-          </form>
-        </section>
-
-        <section>
-          <h3>People</h3>
-          <ul>
-            ${this.people.map(
-              (person) =>
-                html`<li>
-                  ${person.name}
-                  <button
-                    type="button"
-                    class="remove"
-                    aria-label="Remove ${person.name}"
-                    @click=${() => this.removePerson(person)}
-                  >
-                    <svg aria-hidden="true" viewBox="0 0 24 24">
-                      <path
-                        d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
-                      />
-                    </svg>
-                  </button>
-                </li>`,
-            )}
-          </ul>
-          <form @submit=${this.addPerson}>
-            <input
-              class="count"
-              type="number"
-              name="count"
-              min="1"
-              max="99"
-              aria-label="Gift count"
-              .value=${this.count}
-            />
-            <input
-              class="name"
-              type="text"
-              name="name"
-              placeholder="Name"
-              aria-label="Name"
-              required
-            />
-            <button class="button" type="submit">Add</button>
-          </form>
-          <p class="added" aria-live="polite">${this.added ? `Added ${this.added}` : ""}</p>
-        </section>
+        ${this.view === "gifts" ? this.giftsTemplate() : this.peopleTemplate()}
       </dialog>
     `;
   }
 
-  open() {
+  giftsTemplate() {
+    return html`
+      <p>Give everyone the same number of gifts, for a new year or after a test run.</p>
+      <form @submit=${this.giveEveryone}>
+        <label>
+          <input
+            class="count"
+            type="number"
+            name="count"
+            min="0"
+            max="99"
+            aria-label="Gifts for everyone"
+            .value=${this.count}
+          />
+          gifts each
+        </label>
+        <button class="button" type="submit">Apply</button>
+      </form>
+    `;
+  }
+
+  peopleTemplate() {
+    return html`
+      <ul>
+        ${this.people.map(
+          (person) =>
+            html`<li>
+              ${person.name}
+              <button
+                type="button"
+                class="remove"
+                aria-label="Remove ${person.name}"
+                @click=${() => this.removePerson(person)}
+              >
+                ${icon(ICONS.close)}
+              </button>
+            </li>`,
+        )}
+      </ul>
+      <form @submit=${this.addPerson}>
+        <input
+          class="count"
+          type="number"
+          name="count"
+          min="1"
+          max="99"
+          aria-label="Gift count"
+          .value=${this.count}
+        />
+        <input class="name" type="text" name="name" placeholder="Name" aria-label="Name" required />
+        <button class="button" type="submit">Add</button>
+      </form>
+      <p class="added" aria-live="polite">${this.added ? `Added ${this.added}` : ""}</p>
+    `;
+  }
+
+  toggleDropdown() {
+    this.dropdown.togglePopover();
+  }
+
+  /** @param {ToggleEvent} e */
+  syncExpanded(e) {
+    this.expanded = e.newState === "open";
+  }
+
+  /** @param {"gifts" | "people"} view */
+  async show(view) {
+    this.dropdown.hidePopover();
+    this.view = view;
     this.added = "";
     this.people = getStorage();
+    await this.updateComplete;
     this.dialog.showModal();
   }
 
@@ -139,6 +229,50 @@ export class TheMenu extends LitElement {
   closeOnBackdrop(e) {
     if (e.target === this.dialog) this.close();
   }
+
+  back() {
+    this.dropdown.hidePopover();
+    this.dispatchEvent(new CustomEvent("back"));
+  }
+
+  toggleFullscreen() {
+    this.dropdown.hidePopover();
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+    } else {
+      // not every browser allows it (iPhone Safari), so a refusal is fine
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+  }
+
+  // Follows the browser rather than the menu, so leaving with Esc or the
+  // browser's own controls keeps the label right.
+  syncFullscreen = () => {
+    this.fullscreen = document.fullscreenElement != null;
+  };
+
+  // A press outside the open dropdown only closes it: it mustn't also reach
+  // the presenting screen and draw someone.
+  /** @param {PointerEvent} e */
+  notePress = (e) => {
+    this.dismissing = this.isOpen && !e.composedPath().includes(this);
+  };
+
+  /** @param {MouseEvent} e */
+  swallowDismiss = (e) => {
+    if (!this.dismissing) return;
+    this.dismissing = false;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+  };
+
+  // Esc with the dropdown open closes the dropdown, not the presenting screen.
+  /** @param {KeyboardEvent} e */
+  swallowEscape = (e) => {
+    if (e.key !== "Escape" || !this.isOpen) return;
+    e.stopImmediatePropagation();
+    this.dropdown.hidePopover();
+  };
 
   changed() {
     this.dispatchEvent(new CustomEvent("change"));
@@ -203,11 +337,63 @@ export class TheMenu extends LitElement {
         display: flex;
         padding: 0.25rem;
         border-radius: 1.5rem;
+        font-size: 1.25rem;
+        color: white;
+        background: rgb(0 0 0 / 0.5);
+        opacity: 0.75;
         outline: none;
       }
 
+      .open:hover,
+      .open:focus-visible,
+      .open[aria-expanded="true"] {
+        background: black;
+        opacity: 1;
+      }
+
       .open:focus-visible {
-        box-shadow: 0 0 0 2px currentColor;
+        box-shadow: 0 0 0 2px white;
+      }
+
+      /* the dropdown: a popover in the top layer, pinned under the button */
+      [popover] {
+        position: fixed;
+        inset: 2.75rem 0.5rem auto auto;
+        min-width: 13rem;
+        margin: 0;
+        padding: 0.375rem;
+        border-radius: 0.5rem;
+        font-size: 0.9375rem;
+        color: var(--slate-900);
+        background: white;
+        box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.25);
+      }
+
+      .item {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        width: 100%;
+        padding: 0.5rem 0.75rem;
+        border-radius: 0.375rem;
+        font-weight: 600;
+        text-align: left;
+        outline: none;
+      }
+
+      .item svg {
+        font-size: 1.25rem;
+        color: var(--slate-500);
+      }
+
+      .item:hover,
+      .item:focus-visible {
+        background: var(--slate-100);
+      }
+
+      hr {
+        margin: 0.375rem 0;
+        border-top: 1px solid var(--slate-200);
       }
 
       dialog {
@@ -253,16 +439,6 @@ export class TheMenu extends LitElement {
         color: var(--slate-900);
         background: var(--slate-100);
         outline: none;
-      }
-
-      section + section {
-        margin-top: 1.25rem;
-        padding-top: 1.25rem;
-        border-top: 1px solid var(--slate-200);
-      }
-
-      h3 {
-        font-weight: 700;
       }
 
       p {
