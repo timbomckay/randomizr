@@ -354,6 +354,11 @@ export class TheMenu extends LitElement {
         box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
       }
 
+      .open:focus-visible {
+        outline: 2px solid var(--green-700);
+        outline-offset: 2px;
+      }
+
       @media (prefers-reduced-motion: reduce) {
         .open {
           transition: none;
