@@ -22,33 +22,25 @@ export class TheApp extends LitElement {
 
   controlsTemplate() {
     return html`
-      <div class="controls">
+      <div class="controls" @click=${this.blurAfterClick}>
         ${!this.presenting
           ? nothing
-          : html`<button @click=${this.toggle}>
-              <svg
-                class="icon"
-                xmlns="http://www.w3.org/2000/svg"
-                height="24"
-                viewBox="0 0 24 24"
-                width="24"
-              >
+          : html`<button @click=${this.toggle} aria-label="Back to the list">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
                 <path
                   d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
                 />
               </svg>
             </button>`}
-        <button @click=${this.toggleFullscreen}>
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            height="24"
-            viewBox="0 0 24 24"
-            width="24"
-            class="icon"
-          >
-            <path d="M0 0h24v24H0z" fill="none"></path>
+        <button
+          @click=${this.toggleFullscreen}
+          aria-label=${this.fullscreen ? "Exit full screen" : "Enter full screen"}
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24">
             <path
-              d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"
+              d=${this.fullscreen
+                ? "M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"
+                : "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"}
             ></path>
           </svg>
         </button>
@@ -74,25 +66,41 @@ export class TheApp extends LitElement {
     this.presenting = !this.presenting;
   }
 
+  connectedCallback() {
+    super.connectedCallback();
+    document.addEventListener("fullscreenchange", this.syncFullscreen);
+  }
+
+  disconnectedCallback() {
+    document.removeEventListener("fullscreenchange", this.syncFullscreen);
+    super.disconnectedCallback();
+  }
+
+  /**
+   * Drops focus from a control clicked with the mouse, so Space and Enter go
+   * back to drawing instead of re-pressing the button. Keyboard presses
+   * (detail 0) keep focus where the user put it.
+   * @param {MouseEvent} e
+   */
+  blurAfterClick(e) {
+    const button = /** @type {Element} */ (e.target).closest("button");
+    if (e.detail > 0 && button) button.blur();
+  }
+
   toggleFullscreen() {
-    this.fullscreen = !this.fullscreen;
-
-    if (this.fullscreen) {
-      el.requestFullscreen();
-      el.addEventListener("fullscreenchange", this.handleFullscreenChange);
-      return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+    } else {
+      // not every browser allows it (iPhone Safari), so a refusal is fine
+      el.requestFullscreen?.().catch(() => {});
     }
-
-    document.exitFullscreen();
   }
 
-  handleFullscreenChange() {
+  // Follows the browser rather than the button, so leaving with Esc or the
+  // browser's own controls keeps the icon right.
+  syncFullscreen = () => {
     this.fullscreen = document.fullscreenElement != null;
-
-    if (!this.fullscreen) {
-      el.removeEventListener("fullscreenchange", this.handleFullscreenChange);
-    }
-  }
+  };
 
   static styles = [
     base,
