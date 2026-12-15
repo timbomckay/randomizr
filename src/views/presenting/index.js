@@ -25,6 +25,15 @@ const REEL = {
   easing: "cubic-bezier(0.3, 0.7, 0.2, 1)",
   /** motion blur at full speed, clearing as the reel slows */
   blur: 10,
+  /**
+   * How far the reel zooms out while it's fast (1 = no zoom), so several
+   * names are on screen at once. It zooms back to full size for the landing.
+   * Zooming doesn't change names-per-frame, so it doesn't affect the
+   * wagon-wheel limit above.
+   */
+  zoom: 0.4,
+  /** extra names above the first and below the winner, seen when zoomed out */
+  padding: 2,
 };
 
 const DRAW_KEYS = new Set([" ", "Enter", "ArrowRight"]);
@@ -86,6 +95,7 @@ export class ThePresenting extends LitElement {
   reelTemplate() {
     return html`
       <div class="reel" aria-hidden="true">
+        <div class="zoom">
         <div class="strip">
           ${(this.reel ?? []).map(
             (name) =>
@@ -94,6 +104,7 @@ export class ThePresenting extends LitElement {
                 <h2>&nbsp;</h2>
               </div>`,
           )}
+        </div>
         </div>
       </div>
     `;
@@ -190,32 +201,53 @@ export class ThePresenting extends LitElement {
       return;
     }
 
-    // a random run of names that never repeats back to back, ending on the
-    // winner
+    // a random run of names that never repeats back to back: padding, the
+    // spin itself ending on the winner, then padding below it
+    /** @param {string | undefined} not */
+    const pick = (not) => {
+      const options = names.filter((n) => n !== not);
+      return options[Math.floor(Math.random() * options.length)];
+    };
     const reel = [winner];
-    while (reel.length < REEL.length) {
-      const options = names.filter((n) => n !== reel[0]);
-      reel.unshift(options[Math.floor(Math.random() * options.length)]);
-    }
+    while (reel.length < REEL.length + REEL.padding) reel.unshift(pick(reel[0]));
+    for (let i = 0; i < REEL.padding; i++) reel.push(pick(reel.at(-1)));
+
+    const first = REEL.padding;
+    const last = REEL.padding + REEL.length - 1;
 
     this.reel = reel;
     this.landedFromReel = true;
     await this.updateComplete;
 
     const viewport = this.renderRoot.querySelector(".reel");
+    const zoom = this.renderRoot.querySelector(".zoom");
     const strip = this.renderRoot.querySelector(".strip");
-    if (!(viewport instanceof HTMLElement) || !(strip instanceof HTMLElement)) return;
+    if (!(viewport instanceof HTMLElement) || !(zoom instanceof HTMLElement)) return;
+    if (!(strip instanceof HTMLElement)) return;
 
-    const distance = (reel.length - 1) * viewport.clientHeight;
+    const h = viewport.clientHeight;
     /** @type {KeyframeAnimationOptions} */
     const timing = { duration: REEL.duration, easing: REEL.easing, fill: "forwards" };
 
     this.spin = [
       strip.animate(
-        [{ transform: "translateY(0)" }, { transform: `translateY(-${distance}px)` }],
+        [
+          { transform: `translateY(-${first * h}px)` },
+          { transform: `translateY(-${last * h}px)` },
+        ],
         timing,
       ),
       viewport.animate([{ filter: `blur(${REEL.blur}px)` }, { filter: "blur(0)" }], timing),
+      // out by the time it's at full speed, hold, then back in while it slows
+      zoom.animate(
+        [
+          { transform: "scale(1)", easing: "ease-in-out" },
+          { transform: `scale(${REEL.zoom})`, offset: 0.2 },
+          { transform: `scale(${REEL.zoom})`, offset: 0.5, easing: "ease-in-out" },
+          { transform: "scale(1)" },
+        ],
+        { duration: REEL.duration, fill: "forwards" },
+      ),
     ];
 
     const spin = this.spin;
@@ -280,6 +312,11 @@ export class ThePresenting extends LitElement {
         inset: 0;
         overflow: hidden;
         container-type: size;
+      }
+
+      .zoom {
+        position: absolute;
+        inset: 0;
       }
 
       .cell {
