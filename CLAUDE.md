@@ -20,7 +20,7 @@ Randomizr decides who opens the next gift at our family Christmas gathering. It 
 
 The roadmap lives in GitHub issues, in this order:
 
-1. **Now:** slot-machine reveal (#16), fullscreen icon (#17), accessibility (#31), reset counts (#32).
+1. **Now:** reset counts (#32). Done: slot-machine reveal (#16), fullscreen icon (#17), accessibility (#31).
 2. **Soon:** draw history (#33), more ending phrases (#34), kids-first groups (#35: birthdays → under-12s draw first, with an "everyone together" toggle).
 3. Phone remote over WebRTC (#36, [ADR 0003](docs/adr/0003-webrtc-phone-remote.md)). It comes before the backend.
 4. Self-hosted backend with saved family data: people, events, attendees (#15, [ADR 0001](docs/adr/0001-self-hosted-backend.md)).
