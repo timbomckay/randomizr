@@ -14,18 +14,20 @@ const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 // single smooth scroll. Tune the feel here.
 const REEL = {
   /** names the reel travels through: the current name ... the winner */
-  length: 10,
+  length: 14,
   duration: 4200,
   /**
-   * Eases in from rest and out to a long, gentle stop.
+   * The motion is set by how fast names pass the middle of the screen, the
+   * speed the eye actually reads, like a prize wheel: it speeds up smoothly
+   * for this share of the time, then slows at a steady rate to a gentle stop.
    *
    * Names look alike to the eye, so if the reel moves close to a whole name
    * per frame, the wagon-wheel effect makes it look like it's running
    * backwards. Keep it under about a quarter of a name per frame on a 30fps
-   * TV. These settings peak at 0.26 (0.13 at 60fps). More names, tighter
-   * spacing or a shorter duration all raise that.
+   * TV. The top speed is 2 × (length - 1) / duration: 6.2 names a second
+   * here, 0.21 per frame at 30fps.
    */
-  easing: "cubic-bezier(0.4, 0, 0.2, 1)",
+  speedUp: 0.2,
   /** motion blur at top speed; it ramps up and clears before the stop */
   blur: 10,
   /**
@@ -39,6 +41,25 @@ const REEL = {
   /** extra names above the start and below the winner, seen mid-spin */
   padding: 2,
 };
+
+/**
+ * How far through the reel (0 to 1, in names) at time t (0 to 1): speed rises
+ * along a smoothstep for the first `up` of the time, then falls in a straight
+ * line to zero, so the names-per-second the eye sees climbs smoothly and then
+ * eases down at a steady rate.
+ * @param {number} t
+ * @param {number} up
+ */
+function wheel(t, up) {
+  // area under the speed curve, so the result ends at exactly 1
+  const area = up / 2 + (1 - up) / 2;
+  if (t <= up) {
+    const u = t / up;
+    return (up * (u ** 3 - u ** 4 / 2)) / area;
+  }
+  const u = (t - up) / (1 - up);
+  return (up / 2 + (1 - up) * (u - (u * u) / 2)) / area;
+}
 
 const DRAW_KEYS = new Set([" ", "Enter", "ArrowRight"]);
 
@@ -62,8 +83,6 @@ export class ThePresenting extends LitElement {
      * it's spinning, and where each sits on the strip (px from the start)
      */
     this.reel = null;
-    /** subtitle of the name the reel starts from, fading as it leaves */
-    this.leavingSubtitle = "";
     /** @type {Animation[]} */
     this.spin = [];
     /** whether the last draw landed off the reel, or should fade in */
@@ -106,12 +125,9 @@ export class ThePresenting extends LitElement {
       <div class="reel" aria-hidden="true">
         <div class="strip">
           ${(this.reel ?? []).map(
-            ({ name, y }, i) =>
+            ({ name, y }) =>
               html`<div class="cell" style="transform: translateY(${y}px)">
                 <h1>${name || html`&nbsp;`}</h1>
-                ${i === REEL.padding && this.leavingSubtitle
-                  ? html`<h2 class="leaving">${this.leavingSubtitle}</h2>`
-                  : html`<h2>&nbsp;</h2>`}
               </div>`,
           )}
         </div>
@@ -128,29 +144,19 @@ export class ThePresenting extends LitElement {
       return html`<h1 class="ending fade">Merry Christmas</h1>`;
     }
 
-    // keyed on the draw number so the elements, and their entrance
-    // animations, are fresh for every draw
+    // keyed on the draw number so the element, and its entrance animation,
+    // is fresh for every draw
     return keyed(
       this.history.length,
-      html`
-        <h1 class=${this.landedFromReel ? "" : "fade"}>${person.name}</h1>
-        <h2 class="fade">${this.subtitle(person)}</h2>
-      `,
+      html`<h1 class=${this.landedFromReel ? "" : "fade"}>${person.name}</h1>`,
     );
-  }
-
-  /** @param {Person} person */
-  subtitle(person) {
-    const remaining = Number(person.count);
-    if (!remaining) return "Last One Make It Count";
-    return remaining === 1 ? "1 gift remaining" : `${remaining} gifts remaining`;
   }
 
   announcement() {
     if (this.revealing) return "";
     const person = this.identity;
     if (person == null) return this.history.length ? "All gifts opened. Merry Christmas!" : "";
-    return `${person.name}. ${this.subtitle(person)}.`;
+    return person.name;
   }
 
   clockTemplate() {
@@ -272,23 +278,31 @@ export class ThePresenting extends LitElement {
     // at the winner (and in the padding), closing toward the tightest gap in
     // between. The tightest gap is the share of the screen asked for, but
     // never so tight that one name runs into the next (an h1 is 22.5vw with
-    // a 0.75 line height).
+    // a 0.75 line height). The gap changes smoothly along the strip, not in
+    // steps from name to name, so the scroll speed has no kinks in it.
     const h = this.clientHeight;
     const textHeight = window.innerWidth * 0.225 * 0.75;
     const tight = Math.min(h, Math.max(h * REEL.spacing, textHeight * 1.25));
     const closeness = (/** @type {number} */ d) => 1 / (1 + (d / REEL.spread) ** 2);
+    const gapAt = (/** @type {number} */ x) =>
+      x <= first || x >= last
+        ? h
+        : tight + (h - tight) * Math.max(closeness(x - first), closeness(last - x));
 
+    // position along the strip at every 1/STEPS of a name
+    const STEPS = 40;
     /** @type {number[]} */
-    const ys = [0];
-    for (let k = 0; k < reelNames.length - 1; k++) {
-      const between = k >= first && k < last;
-      const open = Math.max(closeness(k + 0.5 - first), closeness(last - (k + 0.5)));
-      ys.push(ys[k] + (between ? tight + (h - tight) * open : h));
+    const along = [0];
+    for (let j = 1; j <= (reelNames.length - 1) * STEPS; j++) {
+      along.push(along[j - 1] + gapAt((j - 0.5) / STEPS) / STEPS);
     }
-    const origin = ys[first];
+    const at = (/** @type {number} */ x) => {
+      const j = Math.min(along.length - 2, Math.floor(x * STEPS));
+      return along[j] + (along[j + 1] - along[j]) * (x * STEPS - j);
+    };
+    const origin = at(first);
 
-    this.leavingSubtitle = previous ? this.subtitle(previous) : "";
-    this.reel = reelNames.map((name, i) => ({ name, y: ys[i] - origin }));
+    this.reel = reelNames.map((name, i) => ({ name, y: at(i) - origin }));
     this.landedFromReel = true;
     await this.updateComplete;
 
@@ -296,20 +310,24 @@ export class ThePresenting extends LitElement {
     const strip = this.renderRoot.querySelector(".strip");
     if (!(viewport instanceof HTMLElement) || !(strip instanceof HTMLElement)) return;
 
-    const distance = ys[last] - origin;
+    // Keyframes sampled from the wheel curve, in names, then turned into
+    // pixels along the strip: the speed the eye reads follows the curve
+    // exactly, wherever the names are bunched or spread.
+    const FRAMES = 120;
+    const scroll = Array.from({ length: FRAMES + 1 }, (_, i) => {
+      const x = first + wheel(i / FRAMES, REEL.speedUp) * (last - first);
+      return { transform: `translateY(${-(at(x) - origin)}px)` };
+    });
     const timing = { duration, fill: /** @type {const} */ ("forwards") };
 
     this.spin = [
-      strip.animate(
-        [{ transform: "translateY(0)" }, { transform: `translateY(-${distance}px)` }],
-        { ...timing, easing: REEL.easing },
-      ),
+      strip.animate(scroll, timing),
       // blur builds with the speed and has cleared before the stop
       viewport.animate(
         [
           { filter: "blur(0)", easing: "ease-in" },
-          { filter: `blur(${REEL.blur}px)`, offset: 0.35, easing: "ease-out" },
-          { filter: "blur(0)", offset: 0.8 },
+          { filter: `blur(${REEL.blur}px)`, offset: REEL.speedUp, easing: "ease-out" },
+          { filter: "blur(0)", offset: 0.75 },
           { filter: "blur(0)" },
         ],
         timing,
@@ -352,7 +370,6 @@ export class ThePresenting extends LitElement {
       }
 
       h1 {
-        margin-bottom: 1.5rem;
         text-align: center;
         font-family: "The Perfect Christmas";
         font-weight: normal;
@@ -364,15 +381,8 @@ export class ThePresenting extends LitElement {
         font-size: 10rem;
       }
 
-      h2 {
-        text-align: center;
-        font-size: 1.5rem;
-        line-height: 2rem;
-        font-weight: 600;
-      }
-
       /* The strip scrolls as one piece. Each cell is a full-screen box laid
-         out exactly like the landed name (with an invisible subtitle), placed
+         out exactly like the landed name, placed
          along the strip by its own translateY, so the cell at 0 sits on the
          same spot the name then lands on. */
       .reel {
@@ -392,21 +402,6 @@ export class ThePresenting extends LitElement {
         inset: 0;
         display: grid;
         place-content: center;
-      }
-
-      .cell h2 {
-        visibility: hidden;
-      }
-
-      .cell h2.leaving {
-        visibility: visible;
-        animation: fade-out 300ms ease-out forwards;
-      }
-
-      @keyframes fade-out {
-        to {
-          opacity: 0;
-        }
       }
 
       .fade {
