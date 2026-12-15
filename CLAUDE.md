@@ -8,7 +8,7 @@ Randomizr decides who opens the next gift at our family Christmas gathering. It 
 
 ## Working on it
 
-- Draws are destructive: each one writes the lower gift count straight back to `localStorage` (the `randomizr` key). Re-seed or reset counts after testing a draw.
+- Draws are destructive: each one writes the lower gift count straight back to `localStorage` (the `randomizr` key) and adds to the year's draw history (`randomizr:history`). Back up and restore both around a test draw.
 - **Buildless** ([ADR 0004](docs/adr/0004-buildless.md)): the browser runs the committed files as-is. Write plain JS with JSDoc types and plain CSS. No TypeScript syntax, decorators, Tailwind or bundler-only imports. `npm run check` type-checks.
 - In Lit components, initialize reactive properties in the constructor, never as class fields. A class field shadows Lit's accessor and silently stops updates.
 - `lit` is vendored into `vendor/`. After bumping it, run `npm run vendor` and commit `vendor/`.
@@ -20,8 +20,8 @@ Randomizr decides who opens the next gift at our family Christmas gathering. It 
 
 The roadmap lives in GitHub issues, in this order:
 
-1. **Now:** draw history (#33). Done: slot-machine reveal (#16), fullscreen icon (#17), accessibility (#31), give everyone a default count (#32), kids-first groups (#35).
-2. Phone remote over WebRTC (#36, [ADR 0003](docs/adr/0003-webrtc-phone-remote.md)). It comes before the backend.
+1. Done: slot-machine reveal (#16), fullscreen icon (#17), accessibility (#31), give everyone a default count (#32), kids-first groups (#35), draw history and skip (#33).
+2. **Now:** phone remote over WebRTC (#36, [ADR 0003](docs/adr/0003-webrtc-phone-remote.md)). It comes before the backend.
 3. Self-hosted backend with saved family data: people, events, attendees (#15, [ADR 0001](docs/adr/0001-self-hosted-backend.md)).
 4. Shared access: RSVPs, opt-outs, person details, gift pledges (#37).
 5. Secret Santa generated from family relationships (#38).

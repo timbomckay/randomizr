@@ -1,19 +1,22 @@
 import { LitElement, html, css } from "lit";
 import { base } from "../styles/base.js";
 import { TheEntries } from "../views/entries/index.js";
-import "../views/presenting/index.js";
+import { ThePresenting } from "../views/presenting/index.js";
 import "../components/snow-effect.js";
 import "../components/the-menu.js";
 
 export class TheApp extends LitElement {
   static properties = {
     presenting: { type: Boolean, reflect: true },
+    current: { state: true },
   };
 
   constructor() {
     super();
     /** @type {boolean} */
     this.presenting = false;
+    /** @type {string | undefined} name of the person just drawn, while presenting */
+    this.current = undefined;
   }
 
   controlsTemplate() {
@@ -21,7 +24,9 @@ export class TheApp extends LitElement {
       <div class="controls" @click=${this.blurAfterClick}>
         <the-menu
           ?presenting=${this.presenting}
+          .current=${this.presenting ? this.current : undefined}
           @back=${this.toggle}
+          @skip=${this.skip}
           @change=${this.reloadEntries}
         ></the-menu>
       </div>
@@ -38,7 +43,10 @@ export class TheApp extends LitElement {
     return html`
       <snow-effect></snow-effect>
       ${this.controlsTemplate()}
-      <the-presenting @end=${this.toggle}></the-presenting>
+      <the-presenting
+        @end=${this.toggle}
+        @draw=${(/** @type {CustomEvent<string | undefined>} */ e) => (this.current = e.detail)}
+      ></the-presenting>
     `;
   }
 
@@ -46,6 +54,11 @@ export class TheApp extends LitElement {
   reloadEntries() {
     const entries = this.renderRoot.querySelector("the-entries");
     if (entries instanceof TheEntries) entries.reload();
+  }
+
+  skip() {
+    const presenting = this.renderRoot.querySelector("the-presenting");
+    if (presenting instanceof ThePresenting) presenting.skip();
   }
 
   toggle() {

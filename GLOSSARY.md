@@ -47,8 +47,12 @@ One round of the draw order. Everyone with a gift is in the first bowl; a person
 _Avoid_: Bucket, round, batch
 
 **Draw history**:
-The people already drawn this round, in order.
+Every draw this year, in order, with when it happened and whether it was skipped. Kept until cleared, so it can be checked later.
 _Avoid_: Log, past picks
+
+**Skip**:
+Passing over the person just drawn because they aren't there. Their gift goes back, they come up again later in their own group, and the next person is drawn.
+_Avoid_: Undo, pass, come back
 
 **Reveal**:
 The animation that shows each drawn name.
@@ -61,7 +65,7 @@ The setup screen listing everyone and their gift counts, adjusted each round bef
 _Avoid_: List view, setup view
 
 **Menu**:
-The ⋮ in the top-right corner, on every screen. On the entries screen: reset gifts (give everyone the default count), people (add, remove, birthdays), kids first (set the kids' age), full screen. While presenting: full screen and back to the list.
+The ⋮ in the top-right corner, on every screen. On the entries screen: reset gifts (give everyone the default count), people (add, remove, birthdays), kids first (set the kids' age), draw history, full screen. While presenting: skip the person just drawn, draw history, full screen and back to the list.
 _Avoid_: Settings panel, drawer
 
 **Presenting**:

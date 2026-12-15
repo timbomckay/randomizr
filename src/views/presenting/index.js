@@ -1,7 +1,15 @@
 import { LitElement, html, css, nothing } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { base } from "../../styles/base.js";
-import { stackGenerator, getStorage, updateStorage, getSettings, isKid } from "../../utils/index.js";
+import {
+  stackGenerator,
+  getStorage,
+  updateStorage,
+  getSettings,
+  isKid,
+  logDraw,
+  logSkip,
+} from "../../utils/index.js";
 import "../../components/the-clock.js";
 
 /** @typedef {import("../../utils/storage.js").Person} Person */
@@ -109,7 +117,10 @@ export class ThePresenting extends LitElement {
     this.spin = [];
     /** whether the last draw landed off the reel, or should fade in */
     this.landedFromReel = false;
-    this.stack = stackGenerator();
+    /** @type {string[]} uids still to draw, next first */
+    this.order = [...stackGenerator()];
+    /** draws so far, skips included: keys each name's entrance */
+    this.draws = 0;
     this.total = 0;
   }
 
@@ -169,7 +180,7 @@ export class ThePresenting extends LitElement {
     // keyed on the draw number so the element, and its entrance animation,
     // is fresh for every draw
     return keyed(
-      this.history.length,
+      this.draws,
       html`<h1 class=${this.landedFromReel ? "" : "fade"}>${person.name}</h1>`,
     );
   }
@@ -210,7 +221,9 @@ export class ThePresenting extends LitElement {
 
   _draw() {
     const previous = this.identity;
-    this.active = this.stack.next().value ?? undefined;
+    this.active = this.order.shift();
+    this.draws += 1;
+    this._announce();
 
     if (this.active == null) {
       // every gift is opened: the last name scrolls away and the ending
@@ -228,6 +241,7 @@ export class ThePresenting extends LitElement {
     if (target) target.count = String(Number(target.count) - 1);
 
     updateStorage(this.list);
+    logDraw(this.active);
 
     this._reveal(target?.name ?? "", previous);
   }
@@ -394,6 +408,46 @@ export class ThePresenting extends LitElement {
     spin[0].finished.then(() => spin === this.spin && this._land()).catch(() => {});
   }
 
+  /**
+   * The person just drawn isn't here: their gift goes back, they come up
+   * again later in their own group (never straight away, unless they're all
+   * that's left), and the next person is drawn.
+   */
+  skip() {
+    const person = this.identity;
+    if (!person) return;
+    this._land();
+
+    person.count = String(Number(person.count) + 1);
+    updateStorage(this.list);
+    logSkip();
+    this.history = this.history.slice(0, -1);
+
+    const { kidsAge } = getSettings();
+    const kid = isKid(person, kidsAge);
+    let groupEnd = 0;
+    this.order.forEach((uid, i) => {
+      const other = this.list.find((p) => p.uid === uid);
+      if (other && isKid(other, kidsAge) === kid) groupEnd = i + 1;
+    });
+    const hi = Math.max(Math.min(1, this.order.length), groupEnd);
+    const lo = Math.min(2, hi);
+    const spots = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+    // where possible, not right beside another of their own turns
+    const apart = spots.filter(
+      (i) => this.order[i - 1] !== person.uid && this.order[i] !== person.uid,
+    );
+    const pool = apart.length ? apart : spots;
+    this.order.splice(pool[Math.floor(Math.random() * pool.length)], 0, person.uid);
+
+    this._draw();
+  }
+
+  /** Tells the app who's up, so the menu can offer to skip them. */
+  _announce() {
+    this.dispatchEvent(new CustomEvent("draw", { detail: this.identity?.name }));
+  }
+
   _land() {
     this.spin.forEach((a) => a.cancel());
     this.spin = [];
@@ -402,6 +456,8 @@ export class ThePresenting extends LitElement {
 
   /** @param {KeyboardEvent} e */
   _handleKeydown = (e) => {
+    // keys inside an open dialog (the menu's history) are the dialog's own
+    if (e.composedPath().some((el) => el instanceof HTMLDialogElement)) return;
     if (e.key === "Escape") {
       this.end();
     } else if (DRAW_KEYS.has(e.key)) {

@@ -1,6 +1,15 @@
 import { LitElement, html, css, nothing } from "lit";
 import { base } from "../styles/base.js";
-import { getStorage, updateStorage, getSettings, updateSettings, isKid, byBirth } from "../utils/index.js";
+import {
+  getStorage,
+  updateStorage,
+  getSettings,
+  updateSettings,
+  isKid,
+  byBirth,
+  getHistory,
+  clearHistory,
+} from "../utils/index.js";
 
 /** @typedef {import("../utils/storage.js").Person} Person */
 
@@ -13,12 +22,20 @@ const ICONS = {
   enterFullscreen: "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z",
   exitFullscreen: "M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z",
   kids: "M9 11.75c-.69 0-1.25.56-1.25 1.25s.56 1.25 1.25 1.25 1.25-.56 1.25-1.25-.56-1.25-1.25-1.25zm6 0c-.69 0-1.25.56-1.25 1.25s.56 1.25 1.25 1.25 1.25-.56 1.25-1.25-.56-1.25-1.25-1.25zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8 0-.29.02-.58.05-.86 2.36-1.05 4.23-2.98 5.21-5.37C11.07 8.33 14.05 10 17.42 10c.78 0 1.53-.09 2.25-.26.21.71.33 1.47.33 2.26 0 4.41-3.59 8-8 8z",
+  history:
+    "M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z",
+  skip: "M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z",
   back: "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z",
   close:
     "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
 };
 
-const TITLES = { gifts: "Reset gifts", people: "People", kids: "Kids first" };
+const TITLES = {
+  gifts: "Reset gifts",
+  people: "People",
+  kids: "Kids first",
+  history: `Draw history ${new Date().getFullYear()}`,
+};
 
 /** @param {string} d */
 const icon = (d) => html`<svg aria-hidden="true" viewBox="0 0 24 24"><path d=${d} /></svg>`;
@@ -34,12 +51,14 @@ const icon = (d) => html`<svg aria-hidden="true" viewBox="0 0 24 24"><path d=${d
 export class TheMenu extends LitElement {
   static properties = {
     presenting: { type: Boolean },
+    current: { attribute: false },
     fullscreen: { state: true },
     expanded: { state: true },
     view: { state: true },
     count: { state: true },
     added: { state: true },
     people: { state: true },
+    history: { state: true },
     kidsAge: { state: true },
   };
 
@@ -47,10 +66,14 @@ export class TheMenu extends LitElement {
     super();
     /** whether the app is presenting, which trims the menu */
     this.presenting = false;
+    /** @type {string | undefined} who was just drawn, while presenting */
+    this.current = undefined;
+    /** @type {import("../utils/storage.js").Draw[]} this year's draws, re-read when shown */
+    this.history = [];
     this.fullscreen = document.fullscreenElement != null;
     /** whether the dropdown is open */
     this.expanded = false;
-    /** @type {"gifts" | "people" | "kids"} which dialog is showing */
+    /** @type {"gifts" | "people" | "kids" | "history"} which dialog is showing */
     this.view = "gifts";
     /** the default count: given to everyone at once, and to new people */
     this.count = getSettings().defaultCount;
@@ -121,9 +144,20 @@ export class TheMenu extends LitElement {
                   ${icon(ICONS.kids)} Kids first
                   <span class="hint">${this.kidsAge > 0 ? `${this.kidsAge} and under` : "Off"}</span>
                 </button>
-                <hr />
               `
         }
+        ${
+          this.presenting && this.current
+            ? html`<button class="item" @click=${this.skip}>
+                ${icon(ICONS.skip)} Skip ${this.current}
+                <span class="hint">back later</span>
+              </button>`
+            : nothing
+        }
+        <button class="item" @click=${() => this.show("history")}>
+          ${icon(ICONS.history)} Draw history
+        </button>
+        <hr />
         <button class="item" @click=${this.toggleFullscreen}>
           ${
             this.fullscreen
@@ -152,7 +186,9 @@ export class TheMenu extends LitElement {
             ? this.giftsTemplate()
             : this.view === "kids"
               ? this.kidsTemplate()
-              : this.peopleTemplate()
+              : this.view === "history"
+                ? this.historyTemplate()
+                : this.peopleTemplate()
         }
       </dialog>
     `;
@@ -176,6 +212,41 @@ export class TheMenu extends LitElement {
         </label>
         <button class="button" type="submit">Apply</button>
       </form>
+    `;
+  }
+
+  historyTemplate() {
+    const names = new Map(getStorage().map((p) => [p.uid, p.name]));
+    const opened = this.history.filter((d) => !d.skipped).length;
+    let n = 0;
+    return html`
+      <p>
+        ${opened === 0
+          ? "Nothing drawn yet this year."
+          : `${opened} ${opened === 1 ? "gift" : "gifts"} opened so far. Skips are crossed out.`}
+      </p>
+      ${this.history.length
+        ? html`<ol class="log">
+              ${this.history.map(
+                (draw) => html`<li class=${draw.skipped ? "skipped" : ""}>
+                  <span class="n">${draw.skipped ? "" : ++n}</span>
+                  <span class="who">${names.get(draw.uid) ?? "Removed person"}</span>
+                  <time datetime=${draw.at}
+                    >${new Date(draw.at).toLocaleString(undefined, {
+                      weekday: "short",
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}</time
+                  >
+                </li>`,
+              )}
+            </ol>
+            <div class="actions">
+              <button type="button" class="text-button" @click=${this.clearHistory}>
+                Clear this year
+              </button>
+            </div>`
+        : nothing}
     `;
   }
 
@@ -264,14 +335,18 @@ export class TheMenu extends LitElement {
     this.expanded = e.newState === "open";
   }
 
-  /** @param {"gifts" | "people" | "kids"} view */
+  /** @param {"gifts" | "people" | "kids" | "history"} view */
   async show(view) {
     this.dropdown.hidePopover();
     this.view = view;
     this.added = "";
     this.people = byBirth(getStorage());
+    this.history = getHistory();
     await this.updateComplete;
     this.dialog.showModal();
+    // the latest draws are at the bottom
+    const log = this.renderRoot.querySelector(".log");
+    if (log) log.scrollTop = log.scrollHeight;
   }
 
   close() {
@@ -285,6 +360,17 @@ export class TheMenu extends LitElement {
    */
   closeOnBackdrop(e) {
     if (e.target === this.dialog) this.close();
+  }
+
+  skip() {
+    this.dropdown.hidePopover();
+    this.dispatchEvent(new CustomEvent("skip"));
+  }
+
+  clearHistory() {
+    if (!confirm("Clear this year's draw history? This can't be undone.")) return;
+    clearHistory();
+    this.history = [];
   }
 
   back() {
@@ -677,6 +763,56 @@ export class TheMenu extends LitElement {
       .remove:focus-visible {
         color: white;
         background: var(--red-500);
+      }
+
+      .log {
+        display: block;
+        max-height: 20rem;
+        margin-top: 0.75rem;
+        overflow: auto;
+        font-size: 0.875rem;
+      }
+
+      .log li {
+        display: flex;
+        gap: 0.75rem;
+        padding: 0.375rem 0.75rem;
+        border-radius: 0;
+        background: none;
+        border-bottom: 1px solid var(--slate-100);
+      }
+
+      .log .n {
+        width: 1.5rem;
+        text-align: right;
+        color: var(--slate-500);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .log time {
+        font-weight: 500;
+        color: var(--slate-500);
+      }
+
+      .log .skipped .who {
+        text-decoration: line-through;
+        color: var(--slate-500);
+      }
+
+      .actions {
+        display: flex;
+        justify-content: flex-end;
+        margin-top: 0.75rem;
+      }
+
+      .text-button {
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: var(--red-600);
+      }
+
+      .text-button:hover {
+        text-decoration: underline;
       }
 
       .added {
