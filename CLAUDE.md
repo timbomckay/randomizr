@@ -20,14 +20,13 @@ Randomizr decides who opens the next gift at our family Christmas gathering. It 
 
 The roadmap lives in GitHub issues, in this order:
 
-1. **Now:** reset counts (#32). Done: slot-machine reveal (#16), fullscreen icon (#17), accessibility (#31).
-2. **Soon:** draw history (#33), more ending phrases (#34), kids-first groups (#35: birthdays → under-12s draw first, with an "everyone together" toggle).
-3. Phone remote over WebRTC (#36, [ADR 0003](docs/adr/0003-webrtc-phone-remote.md)). It comes before the backend.
-4. Self-hosted backend with saved family data: people, events, attendees (#15, [ADR 0001](docs/adr/0001-self-hosted-backend.md)).
-5. Shared access: RSVPs, opt-outs, person details, gift pledges (#37).
-6. Secret Santa generated from family relationships (#38).
-7. 3D room reveal (#39): the camera pans between each person's gift pile in a glittery infinite space.
-8. Theming beyond Christmas (#40).
-9. PWA / mobile app (#20).
+1. **Now:** draw history (#33), more ending phrases (#34), kids-first groups (#35: birthdays → under-12s draw first, with an "everyone together" toggle). Done: slot-machine reveal (#16), fullscreen icon (#17), accessibility (#31), give everyone a default count (#32).
+2. Phone remote over WebRTC (#36, [ADR 0003](docs/adr/0003-webrtc-phone-remote.md)). It comes before the backend.
+3. Self-hosted backend with saved family data: people, events, attendees (#15, [ADR 0001](docs/adr/0001-self-hosted-backend.md)).
+4. Shared access: RSVPs, opt-outs, person details, gift pledges (#37).
+5. Secret Santa generated from family relationships (#38).
+6. 3D room reveal (#39): the camera pans between each person's gift pile in a glittery infinite space.
+7. Theming beyond Christmas (#40).
+8. PWA / mobile app (#20).
 
 The draw must always work without the server ([ADR 0002](docs/adr/0002-local-first-draw.md)).
