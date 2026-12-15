@@ -20,7 +20,7 @@ Randomizr decides who opens the next gift at our family Christmas gathering. It 
 
 The roadmap lives in GitHub issues, in this order:
 
-1. **Now:** draw history (#33), more ending phrases (#34), kids-first groups (#35: birthdays → under-12s draw first, with an "everyone together" toggle). Done: slot-machine reveal (#16), fullscreen icon (#17), accessibility (#31), give everyone a default count (#32).
+1. **Now:** kids-first groups (#35: birthdays → under-12s draw first, with an "everyone together" toggle), draw history (#33). Done: slot-machine reveal (#16), fullscreen icon (#17), accessibility (#31), give everyone a default count (#32).
 2. Phone remote over WebRTC (#36, [ADR 0003](docs/adr/0003-webrtc-phone-remote.md)). It comes before the backend.
 3. Self-hosted backend with saved family data: people, events, attendees (#15, [ADR 0001](docs/adr/0001-self-hosted-backend.md)).
 4. Shared access: RSVPs, opt-outs, person details, gift pledges (#37).
