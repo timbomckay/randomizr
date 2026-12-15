@@ -2,18 +2,16 @@
   "name": "randomizr",
   "version": "0.0.0",
   "type": "module",
+  "private": true,
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
+    "dev": "node scripts/serve.js",
+    "check": "tsc",
+    "vendor": "node scripts/vendor.js"
   },
   "dependencies": {
-    "lit": "^3.3.3",
-    "tailwindcss": "^4.3.5"
+    "lit": "^3.3.3"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.5",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.0"
+    "typescript": "^7.0.2"
   }
 }

@@ -1,15 +1,27 @@
-/* only scan src/ for class names - by default Tailwind walks the whole repo,
-   which pulls words out of README.md and friends into the built stylesheet */
-@import "tailwindcss" source(none);
-@source "./";
+:root {
+  --red-500: oklch(63.7% 0.237 25.331);
+  --red-600: oklch(57.7% 0.245 27.325);
+  --red-800: oklch(44.4% 0.177 26.899);
+  --slate-300: oklch(86.9% 0.022 252.894);
+  --slate-700: oklch(37.2% 0.044 257.287);
+  --slate-950: oklch(12.9% 0.042 264.695);
+  --radius: 0.25rem;
+  --tracking-tight: -0.025em;
+}
+
+@font-face {
+  font-family: "The Perfect Christmas";
+  src: url("../assets/fonts/The Perfect Christmas.woff2") format("woff2");
+}
 
 html {
   -moz-osx-font-smoothing: grayscale;
-  -ms-text-size-adjust: 100%;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
-  @apply text-slate-700;
-  font-size: calc((100vw - 600px ) / 640 * 5 + 19px);
+  color: var(--slate-700);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: calc((100vw - 600px) / 640 * 5 + 19px);
+  line-height: 1.5;
   text-rendering: optimizeLegibility;
 }
 
@@ -21,8 +33,6 @@ html {
   html { font-size: 24px; }
 }
 
-svg {
-  fill: currentColor;
-  height: 1em;
-  width: 1em;
+body {
+  margin: 0;
 }

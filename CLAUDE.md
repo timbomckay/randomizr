@@ -4,14 +4,17 @@ Randomizr decides who opens the next gift at our family Christmas gathering. It 
 
 - **Vocabulary:** read [GLOSSARY.md](GLOSSARY.md) before naming anything (person, gift count, draw, bowl, display, remote…). Use its terms in code, issues and commits, even where older code says "entry" or "profile".
 - **Decisions:** read [docs/adr/](docs/adr/) before proposing anything about the backend, the phone remote, hosting or offline behaviour. Add an ADR when a decision is hard to reverse and a future reader would ask why.
-- **How it works:** the [README](README.md) covers the stack, layout, the bowl-based draw order, Tailwind inside shadow DOM, and deploys.
+- **How it works:** the [README](README.md) covers the stack, layout, the bowl-based draw order, styling inside shadow DOM, and deploys.
 
 ## Working on it
 
 - Draws are destructive: each one writes the lower gift count straight back to `localStorage` (the `randomizr` key). Re-seed or reset counts after testing a draw.
+- **Buildless** ([ADR 0004](docs/adr/0004-buildless.md)): the browser runs the committed files as-is. Write plain JS with JSDoc types and plain CSS. No TypeScript syntax, decorators, Tailwind or bundler-only imports. `npm run check` type-checks.
+- In Lit components, initialize reactive properties in the constructor, never as class fields. A class field shadows Lit's accessor and silently stops updates.
+- `lit` is vendored into `vendor/`. After bumping it, run `npm run vendor` and commit `vendor/`.
 - Every view renders inside shadow DOM, so accessibility-tree lookups in the browser pane can't reach inputs. Use screenshots and coordinates.
-- There are no tests and no lint. Run `npx tsc --noEmit` for type checks.
-- Pushing to `master` deploys to GitHub Pages.
+- There are no tests and no lint. `npm run dev` serves the repo, and a refresh picks up changes.
+- Commit and push straight to `master`, which deploys to GitHub Pages.
 
 ## Direction
 
