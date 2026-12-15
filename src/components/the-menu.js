@@ -7,13 +7,14 @@ import { getStorage, updateStorage, getSettings, updateSettings } from "../utils
 /**
  * The menu button by the fullscreen icon, and the dialog it opens for the
  * things you do now and then rather than every round: give everyone a
- * default count, add a person. Fires `change` after it changes the people,
+ * default count, add and remove people. Fires `change` after it changes the people,
  * so the list can reload.
  */
 export class TheMenu extends LitElement {
   static properties = {
     count: { state: true },
     added: { state: true },
+    people: { state: true },
   };
 
   constructor() {
@@ -22,6 +23,8 @@ export class TheMenu extends LitElement {
     this.count = getSettings().defaultCount;
     /** name of the person just added, shown as a confirmation */
     this.added = "";
+    /** @type {Person[]} everyone, re-read whenever the menu opens */
+    this.people = [];
   }
 
   get dialog() {
@@ -69,7 +72,27 @@ export class TheMenu extends LitElement {
         </section>
 
         <section>
-          <h3>Add a person</h3>
+          <h3>People</h3>
+          <ul>
+            ${this.people.map(
+              (person) =>
+                html`<li>
+                  ${person.name}
+                  <button
+                    type="button"
+                    class="remove"
+                    aria-label="Remove ${person.name}"
+                    @click=${() => this.removePerson(person)}
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 24 24">
+                      <path
+                        d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+                      />
+                    </svg>
+                  </button>
+                </li>`,
+            )}
+          </ul>
           <form @submit=${this.addPerson}>
             <input
               class="count"
@@ -98,6 +121,7 @@ export class TheMenu extends LitElement {
 
   open() {
     this.added = "";
+    this.people = getStorage();
     this.dialog.showModal();
   }
 
@@ -144,7 +168,8 @@ export class TheMenu extends LitElement {
 
     /** @type {Person} */
     const person = { uid: crypto.randomUUID(), name, count: String(data.get("count") ?? "1") };
-    updateStorage([...getStorage(), person]);
+    this.people = [...getStorage(), person];
+    updateStorage(this.people);
 
     // stays open, with the name cleared, for adding the next person
     this.added = name;
@@ -156,6 +181,14 @@ export class TheMenu extends LitElement {
 
     this.changed();
   };
+
+  /** @param {Person} person */
+  removePerson(person) {
+    this.people = getStorage().filter((p) => p.uid !== person.uid);
+    updateStorage(this.people);
+    this.added = "";
+    this.changed();
+  }
 
   static styles = [
     base,
@@ -284,6 +317,42 @@ export class TheMenu extends LitElement {
 
       .button:hover {
         background: var(--red-800);
+      }
+
+      ul {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-top: 0.75rem;
+        max-height: 12rem;
+        overflow: auto;
+      }
+
+      li {
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.25rem 0.25rem 0.25rem 0.75rem;
+        border-radius: 9999px;
+        font-size: 0.875rem;
+        font-weight: 700;
+        background: var(--slate-100);
+      }
+
+      .remove {
+        display: grid;
+        place-content: center;
+        width: 1.5rem;
+        height: 1.5rem;
+        border-radius: 9999px;
+        color: var(--slate-500);
+        outline: none;
+      }
+
+      .remove:hover,
+      .remove:focus-visible {
+        color: white;
+        background: var(--red-500);
       }
 
       .added {

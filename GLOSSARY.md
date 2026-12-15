@@ -49,7 +49,7 @@ The setup screen listing everyone and their gift counts, adjusted each round bef
 _Avoid_: List view, setup view
 
 **Menu**:
-Opens from the top-right controls on the entries screen, for the occasional jobs: giving everyone the default count, adding a person.
+Opens from the top-right controls on the entries screen, for the occasional jobs: giving everyone the default count, adding and removing people.
 _Avoid_: Settings panel, drawer
 
 **Presenting**:
