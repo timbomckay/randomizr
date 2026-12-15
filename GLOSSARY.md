@@ -5,7 +5,7 @@ Randomizr decides who opens the next gift at a family Christmas gathering. It ru
 ## People and gifts
 
 **Person**:
-Someone who can take part in the draw. Has a name, and eventually a birthday, relationships and notes.
+Someone who can take part in the draw. Has a name and an optional birthday, and eventually relationships and notes.
 _Avoid_: Entry, profile, item, participant
 
 **Gift count**:
@@ -17,8 +17,16 @@ The gift count given to everyone at once, to start a new round or undo a test ru
 _Avoid_: Starting count, original count, reset count
 
 **Group**:
-A set of people who draw together, before or after another group. For example, kids under 12 draw before the adults.
+A set of people who draw together, before or after another group. With kids first, the kids open all their gifts, then everyone else; with everyone together there is one group.
 _Avoid_: Tier, bracket, age group
+
+**Kid**:
+A person under 12 on the day of the draw, worked out from their birthday. Someone with no birthday is not a kid.
+_Avoid_: Child, minor, little one
+
+**Kids first**:
+The choice, remembered between visits, to have the kids' group draw before everyone else. Its opposite is everyone together.
+_Avoid_: Kids mode, age order
 
 ## The draw
 
@@ -49,7 +57,7 @@ The setup screen listing everyone and their gift counts, adjusted each round bef
 _Avoid_: List view, setup view
 
 **Menu**:
-The ⋮ in the top-right corner, on every screen. On the entries screen: reset gifts (give everyone the default count), people (add and remove), full screen. While presenting: full screen and back to the list.
+The ⋮ in the top-right corner, on every screen. On the entries screen: reset gifts (give everyone the default count), people (add, remove, birthdays), kids first, full screen. While presenting: full screen and back to the list.
 _Avoid_: Settings panel, drawer
 
 **Presenting**:

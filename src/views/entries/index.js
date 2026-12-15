@@ -1,18 +1,20 @@
 import { LitElement, html, css } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { base } from "../../styles/base.js";
-import { getStorage, updateStorage } from "../../utils/index.js";
+import { getStorage, updateStorage, getSettings, groupsOf } from "../../utils/index.js";
 
 /** @typedef {import("../../utils/storage.js").Person} Person */
 
 export class TheEntries extends LitElement {
   static properties = {
     list: { state: true },
+    kidsFirst: { state: true },
   };
 
   constructor() {
     super();
     this.list = getStorage();
+    this.kidsFirst = getSettings().kidsFirst;
   }
 
   get total() {
@@ -26,10 +28,37 @@ export class TheEntries extends LitElement {
         Gifts Randomizr
       </h1>
 
+      ${this.groupsTemplate()}
+
+      <div class="actions">
+        <button class="button" type="button" @click="${this.start}">Show</button>
+      </div>
+    `;
+  }
+
+  /** With kids first, the kids' list comes first under its own heading. */
+  groupsTemplate() {
+    const groups = groupsOf(this.list, this.kidsFirst);
+    if (groups.length < 2) return this.listTemplate(this.list);
+    return html`
+      <section>
+        <h2>Kids first</h2>
+        ${this.listTemplate(groups[0])}
+      </section>
+      <section>
+        <h2>Then everyone else</h2>
+        ${this.listTemplate(groups[1])}
+      </section>
+    `;
+  }
+
+  /** @param {Person[]} people */
+  listTemplate(people) {
+    return html`
       <ul>
         ${repeat(
-          this.list,
-          (item) => item.name,
+          people,
+          (item) => item.uid,
           (item) =>
             html`<li>
               <input
@@ -48,10 +77,6 @@ export class TheEntries extends LitElement {
             </li>`,
         )}
       </ul>
-
-      <div class="actions">
-        <button class="button" type="button" @click="${this.start}">Show</button>
-      </div>
     `;
   }
 
@@ -62,6 +87,7 @@ export class TheEntries extends LitElement {
   /** Re-reads the people, after the menu changes them. */
   reload() {
     this.list = getStorage();
+    this.kidsFirst = getSettings().kidsFirst;
   }
 
   /**
@@ -110,6 +136,19 @@ export class TheEntries extends LitElement {
           font-size: 2.25rem;
           line-height: 2.5rem;
         }
+      }
+
+      section {
+        display: grid;
+        gap: 1rem;
+      }
+
+      h2 {
+        font-size: 0.875rem;
+        font-weight: 800;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: var(--slate-500);
       }
 
       .total {

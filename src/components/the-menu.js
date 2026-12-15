@@ -1,6 +1,6 @@
 import { LitElement, html, css, nothing } from "lit";
 import { base } from "../styles/base.js";
-import { getStorage, updateStorage, getSettings, updateSettings } from "../utils/index.js";
+import { getStorage, updateStorage, getSettings, updateSettings, isKid } from "../utils/index.js";
 
 /** @typedef {import("../utils/storage.js").Person} Person */
 
@@ -12,6 +12,7 @@ const ICONS = {
     "M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z",
   enterFullscreen: "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z",
   exitFullscreen: "M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z",
+  check: "M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",
   back: "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z",
   close:
     "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
@@ -37,6 +38,7 @@ export class TheMenu extends LitElement {
     count: { state: true },
     added: { state: true },
     people: { state: true },
+    kidsFirst: { state: true },
   };
 
   constructor() {
@@ -54,6 +56,8 @@ export class TheMenu extends LitElement {
     this.added = "";
     /** @type {Person[]} everyone, re-read whenever the people dialog opens */
     this.people = [];
+    /** kids open all their gifts before everyone else */
+    this.kidsFirst = getSettings().kidsFirst;
     /** set when a press outside the open dropdown is only closing it */
     this.dismissing = false;
   }
@@ -111,6 +115,10 @@ export class TheMenu extends LitElement {
                 <button class="item" @click=${() => this.show("people")}>
                   ${icon(ICONS.people)} People
                 </button>
+                <button class="item" aria-pressed=${this.kidsFirst} @click=${this.toggleKidsFirst}>
+                  <span class="tick">${this.kidsFirst ? icon(ICONS.check) : nothing}</span>
+                  Kids first
+                </button>
                 <hr />
               `
         }
@@ -165,11 +173,22 @@ export class TheMenu extends LitElement {
 
   peopleTemplate() {
     return html`
+      <p>A birthday is optional. With Kids first on, anyone under 12 on the day draws first; no birthday counts as a grown-up.</p>
       <ul>
         ${this.people.map(
           (person) =>
             html`<li>
-              ${person.name}
+              <span class="who">
+                ${person.name} ${isKid(person) ? html`<span class="kid">kid</span>` : nothing}
+              </span>
+              <input
+                type="date"
+                class="birthday"
+                aria-label="Birthday for ${person.name}"
+                .value=${person.birthday ?? ""}
+                @change=${(/** @type {Event} */ e) =>
+                  this.setBirthday(person, /** @type {HTMLInputElement} */ (e.target).value)}
+              />
               <button
                 type="button"
                 class="remove"
@@ -192,6 +211,7 @@ export class TheMenu extends LitElement {
           .value=${this.count}
         />
         <input class="name" type="text" name="name" placeholder="Name" aria-label="Name" required />
+        <input class="birthday" type="date" name="birthday" aria-label="Birthday (optional)" />
         <button class="button" type="submit">Add</button>
       </form>
       <p class="added" aria-live="polite">${this.added ? `Added ${this.added}` : ""}</p>
@@ -304,12 +324,16 @@ export class TheMenu extends LitElement {
 
     /** @type {Person} */
     const person = { uid: crypto.randomUUID(), name, count: String(data.get("count") ?? "1") };
+    const birthday = String(data.get("birthday") ?? "");
+    if (birthday) person.birthday = birthday;
     this.people = [...getStorage(), person];
     updateStorage(this.people);
 
     // stays open, with the name cleared, for adding the next person
     this.added = name;
     const nameInput = form.elements.namedItem("name");
+    const birthdayInput = form.elements.namedItem("birthday");
+    if (birthdayInput instanceof HTMLInputElement) birthdayInput.value = "";
     if (nameInput instanceof HTMLInputElement) {
       nameInput.value = "";
       nameInput.focus();
@@ -317,6 +341,26 @@ export class TheMenu extends LitElement {
 
     this.changed();
   };
+
+  /**
+   * @param {Person} person
+   * @param {string} birthday YYYY-MM-DD, or empty to clear it
+   */
+  setBirthday(person, birthday) {
+    this.people = getStorage().map((p) => {
+      if (p.uid !== person.uid) return p;
+      const { birthday: _, ...rest } = p;
+      return birthday ? { ...rest, birthday } : rest;
+    });
+    updateStorage(this.people);
+    this.changed();
+  }
+
+  toggleKidsFirst() {
+    this.kidsFirst = !this.kidsFirst;
+    updateSettings({ kidsFirst: this.kidsFirst });
+    this.changed();
+  }
 
   /** @param {Person} person */
   removePerson(person) {
@@ -401,6 +445,17 @@ export class TheMenu extends LitElement {
         color: var(--slate-500);
       }
 
+      .tick {
+        display: grid;
+        place-content: center;
+        width: 1.25rem;
+        height: 1.25rem;
+      }
+
+      .tick svg {
+        color: var(--green-700);
+      }
+
       .item:hover,
       .item:focus-visible {
         background: var(--slate-100);
@@ -412,7 +467,7 @@ export class TheMenu extends LitElement {
       }
 
       dialog {
-        width: min(26rem, calc(100vw - 2rem));
+        width: min(30rem, calc(100vw - 2rem));
         font-size: 1rem;
         margin: auto;
         padding: 1.5rem;
@@ -513,23 +568,55 @@ export class TheMenu extends LitElement {
       }
 
       ul {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem;
+        display: grid;
+        gap: 0.25rem;
         margin-top: 0.75rem;
-        max-height: 12rem;
+        max-height: 16rem;
         overflow: auto;
       }
 
       li {
         display: flex;
         align-items: center;
-        gap: 0.25rem;
+        gap: 0.5rem;
         padding: 0.25rem 0.25rem 0.25rem 0.75rem;
-        border-radius: 9999px;
+        border-radius: 0.5rem;
         font-size: 0.875rem;
         font-weight: 700;
         background: var(--slate-100);
+      }
+
+      .who {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .kid {
+        margin-left: 0.25rem;
+        padding: 0 0.375rem;
+        border-radius: 9999px;
+        font-size: 0.75rem;
+        color: white;
+        background: var(--green-700);
+      }
+
+      .birthday {
+        width: 8.5rem;
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: var(--slate-700);
+      }
+
+      li .birthday {
+        border-color: transparent;
+      }
+
+      li .birthday:hover {
+        border-color: var(--slate-300);
+      }
+
+      li .birthday:focus-visible {
+        border-color: var(--red-600);
       }
 
       .remove {

@@ -47,6 +47,8 @@ Each draw decrements that person's gift count and **writes straight back to `loc
 - **Someone with more gifts** (everyone chipped in on small gifts for one person) gets several entries per bowl, spaced apart inside it.
 - **Each bowl is ordered so nobody comes up twice in a row**, including across the hand-off between bowls, whenever that's possible. It only happens when it can't be avoided, such as one person holding most of the gifts left.
 
+With **kids first** on, the kids (under 12 on the day, from their birthdays in People) are dealt into their own bowls and open all their gifts before everyone else, whose bowls follow. While a group is drawing, the reel only spins through that group's names.
+
 The order is worked out from the saved counts each time presenting starts, so a game resumed halfway through re-deals what's left the same way.
 
 The reveal (`src/views/presenting`) only spins through people who still have gifts. It gets shorter and slower as the gifts run out, down to a slow glide for the very last one. It always spins, so the same person drawn twice in a row is still clearly a new draw.

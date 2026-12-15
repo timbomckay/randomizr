@@ -1,5 +1,6 @@
 import shuffle from "./shuffle.js";
-import { getStorage } from "./storage.js";
+import { getStorage, getSettings } from "./storage.js";
+import { groupsOf } from "./groups.js";
 
 /**
  * The draw order is dealt into bowls, one per *typical* gift count (the
@@ -156,8 +157,12 @@ export function drawOrder(people) {
 
 /**
  * Yields person uids in draw order, from the gift counts saved right now.
+ * With kids first on, the kids draw all their gifts, then everyone else;
+ * each group is dealt into its own bowls.
  * @returns {Generator<string, void>}
  */
 export function* stackGenerator() {
-  yield* drawOrder(getStorage());
+  for (const group of groupsOf(getStorage(), getSettings().kidsFirst)) {
+    yield* drawOrder(group);
+  }
 }

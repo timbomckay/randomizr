@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { base } from "../../styles/base.js";
-import { stackGenerator, getStorage, updateStorage } from "../../utils/index.js";
+import { stackGenerator, getStorage, updateStorage, getSettings, isKid } from "../../utils/index.js";
 import "../../components/the-clock.js";
 
 /** @typedef {import("../../utils/storage.js").Person} Person */
@@ -238,8 +238,14 @@ export class ThePresenting extends LitElement {
    */
   async _reveal(winner, previous) {
     // only names still in play, plus whoever was just drawn (who may be on 0
-    // now): people who are done don't spin past
-    const inPlay = this.list.filter((p) => Number(p.count) > 0 || p.uid === this.active);
+    // now): people who are done don't spin past. With kids first, only the
+    // winner's own group spins: a grown-up who can't win yet doesn't either.
+    const drawn = this.list.find((p) => p.uid === this.active);
+    const sameGroup = (/** @type {Person} */ p) =>
+      !drawn || !getSettings().kidsFirst || isKid(p) === isKid(drawn);
+    const inPlay = this.list.filter(
+      (p) => (Number(p.count) > 0 || p.uid === this.active) && sameGroup(p),
+    );
     const names = inPlay.map((p) => p.name);
 
     // Always spin, even with one name left: the same person twice in a row
