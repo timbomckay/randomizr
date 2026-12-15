@@ -1,20 +1,18 @@
 import { LitElement, html, css } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { base } from "../../styles/base.js";
-import { getStorage, updateStorage, getSettings, groupsOf } from "../../utils/index.js";
+import { getStorage, updateStorage, isKid, byBirth } from "../../utils/index.js";
 
 /** @typedef {import("../../utils/storage.js").Person} Person */
 
 export class TheEntries extends LitElement {
   static properties = {
     list: { state: true },
-    kidsFirst: { state: true },
   };
 
   constructor() {
     super();
     this.list = getStorage();
-    this.kidsFirst = getSettings().kidsFirst;
   }
 
   get total() {
@@ -36,18 +34,20 @@ export class TheEntries extends LitElement {
     `;
   }
 
-  /** With kids first, the kids' list comes first under its own heading. */
+  /** Kids and adults under their own headings, each oldest first. */
   groupsTemplate() {
-    const groups = groupsOf(this.list, this.kidsFirst);
-    if (groups.length < 2) return this.listTemplate(this.list);
+    const people = byBirth(this.list);
+    const kids = people.filter((p) => isKid(p));
+    const adults = people.filter((p) => !isKid(p));
+    if (!kids.length || !adults.length) return this.listTemplate(people);
     return html`
       <section>
-        <h2>Kids first</h2>
-        ${this.listTemplate(groups[0])}
+        <h2>Adults</h2>
+        ${this.listTemplate(adults)}
       </section>
       <section>
-        <h2>Then everyone else</h2>
-        ${this.listTemplate(groups[1])}
+        <h2>Kids</h2>
+        ${this.listTemplate(kids)}
       </section>
     `;
   }
@@ -87,7 +87,6 @@ export class TheEntries extends LitElement {
   /** Re-reads the people, after the menu changes them. */
   reload() {
     this.list = getStorage();
-    this.kidsFirst = getSettings().kidsFirst;
   }
 
   /**

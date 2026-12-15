@@ -1,6 +1,6 @@
 import { LitElement, html, css, nothing } from "lit";
 import { base } from "../styles/base.js";
-import { getStorage, updateStorage, getSettings, updateSettings, isKid } from "../utils/index.js";
+import { getStorage, updateStorage, getSettings, updateSettings, isKid, byBirth } from "../utils/index.js";
 
 /** @typedef {import("../utils/storage.js").Person} Person */
 
@@ -232,7 +232,7 @@ export class TheMenu extends LitElement {
     this.dropdown.hidePopover();
     this.view = view;
     this.added = "";
-    this.people = getStorage();
+    this.people = byBirth(getStorage());
     await this.updateComplete;
     this.dialog.showModal();
   }
@@ -326,8 +326,8 @@ export class TheMenu extends LitElement {
     const person = { uid: crypto.randomUUID(), name, count: String(data.get("count") ?? "1") };
     const birthday = String(data.get("birthday") ?? "");
     if (birthday) person.birthday = birthday;
-    this.people = [...getStorage(), person];
-    updateStorage(this.people);
+    updateStorage([...getStorage(), person]);
+    this.people = byBirth(getStorage());
 
     // stays open, with the name cleared, for adding the next person
     this.added = name;
@@ -347,12 +347,16 @@ export class TheMenu extends LitElement {
    * @param {string} birthday YYYY-MM-DD, or empty to clear it
    */
   setBirthday(person, birthday) {
-    this.people = getStorage().map((p) => {
+    /** @param {Person} p */
+    const set = (p) => {
       if (p.uid !== person.uid) return p;
       const { birthday: _, ...rest } = p;
       return birthday ? { ...rest, birthday } : rest;
-    });
-    updateStorage(this.people);
+    };
+    updateStorage(getStorage().map(set));
+    // rows keep their place while the dialog is open: a date input reports
+    // each digit of the year, so re-sorting would move the row mid-typing
+    this.people = this.people.map(set);
     this.changed();
   }
 
@@ -364,8 +368,8 @@ export class TheMenu extends LitElement {
 
   /** @param {Person} person */
   removePerson(person) {
-    this.people = getStorage().filter((p) => p.uid !== person.uid);
-    updateStorage(this.people);
+    updateStorage(getStorage().filter((p) => p.uid !== person.uid));
+    this.people = byBirth(getStorage());
     this.added = "";
     this.changed();
   }

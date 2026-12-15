@@ -21,8 +21,8 @@ A set of people who draw together, before or after another group. With kids firs
 _Avoid_: Tier, bracket, age group
 
 **Kid**:
-A person under 12 on the day of the draw, worked out from their birthday. Someone with no birthday is not a kid.
-_Avoid_: Child, minor, little one
+A person under 12 on the day of the draw, worked out from their birthday. Everyone else, including anyone with no birthday, is an adult.
+_Avoid_: Child, minor, little one; grown-up for adult
 
 **Kids first**:
 The choice, remembered between visits, to have the kids' group draw before everyone else. Its opposite is everyone together.

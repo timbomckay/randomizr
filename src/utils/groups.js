@@ -40,3 +40,15 @@ export function groupsOf(people, kidsFirst, day) {
   const rest = people.filter((p) => !isKid(p, day));
   return [kids, rest].filter((group) => group.length > 0);
 }
+
+/**
+ * Oldest first, then anyone without a birthday, by name.
+ * @param {import("./storage.js").Person[]} people
+ */
+export function byBirth(people) {
+  return [...people].sort((a, b) => {
+    if (a.birthday && b.birthday) return a.birthday.localeCompare(b.birthday);
+    if (a.birthday || b.birthday) return a.birthday ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+}
