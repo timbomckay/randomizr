@@ -61,6 +61,9 @@ function wheel(t, up) {
   return (up / 2 + (1 - up) * (u - (u * u) / 2)) / area;
 }
 
+/** what the reel lands on once every gift is opened */
+const ENDING = "Merry Christmas";
+
 const DRAW_KEYS = new Set([" ", "Enter", "ArrowRight"]);
 
 export class ThePresenting extends LitElement {
@@ -83,6 +86,8 @@ export class ThePresenting extends LitElement {
      * it's spinning, and where each sits on the strip (px from the start)
      */
     this.reel = null;
+    /** index of the reel cell that holds the ending, if the reel ends on it */
+    this.endingCell = -1;
     /** @type {Animation[]} */
     this.spin = [];
     /** whether the last draw landed off the reel, or should fade in */
@@ -125,9 +130,9 @@ export class ThePresenting extends LitElement {
       <div class="reel" aria-hidden="true">
         <div class="strip">
           ${(this.reel ?? []).map(
-            ({ name, y }) =>
+            ({ name, y }, i) =>
               html`<div class="cell" style="transform: translateY(${y}px)">
-                <h1>${name || html`&nbsp;`}</h1>
+                <h1 class=${i === this.endingCell ? "ending" : ""}>${name || html`&nbsp;`}</h1>
               </div>`,
           )}
         </div>
@@ -141,7 +146,7 @@ export class ThePresenting extends LitElement {
     const person = this.identity;
 
     if (person == null) {
-      return html`<h1 class="ending fade">Merry Christmas</h1>`;
+      return html`<h1 class="ending ${this.landedFromReel ? "" : "fade"}">${ENDING}</h1>`;
     }
 
     // keyed on the draw number so the element, and its entrance animation,
@@ -190,7 +195,12 @@ export class ThePresenting extends LitElement {
     const previous = this.identity;
     this.active = this.stack.next().value ?? undefined;
 
-    if (this.active == null) return;
+    if (this.active == null) {
+      // every gift is opened: the last name scrolls away and the ending
+      // scrolls in, the same way every name arrived. Only once, though.
+      if (previous) this._reveal(ENDING, previous);
+      return;
+    }
 
     // reassign rather than push: Lit compares state by identity, so an
     // in-place mutation would not queue an update
@@ -236,7 +246,8 @@ export class ThePresenting extends LitElement {
       const options = names.filter((n) => !not.includes(n));
       const from = options.length ? options : names.filter((n) => n !== not[0]);
       const pool = from.length ? from : names;
-      return pool[Math.floor(Math.random() * pool.length)];
+      // nobody left in play (the ending): blank space
+      return pool[Math.floor(Math.random() * pool.length)] ?? "";
     };
 
     // the run starts on whoever is on screen now, so nothing vanishes when
@@ -273,6 +284,7 @@ export class ThePresenting extends LitElement {
 
     const first = REEL.padding;
     const last = REEL.padding + length - 1;
+    this.endingCell = winner === ENDING && !this.active ? last : -1;
 
     // Lay the names out on the strip: a full screen apart at the start and
     // at the winner (and in the padding), closing toward the tightest gap in
