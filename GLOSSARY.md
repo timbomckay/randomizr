@@ -31,7 +31,7 @@ The full sequence of draws for a round, worked out at the start so each person's
 _Avoid_: Stack, queue, shuffle
 
 **Bowl**:
-One slice of the draw order. Each of a person's gifts goes into a different bowl, which keeps them from opening several gifts in a row.
+One round of the draw order. Everyone with a gift is in the first bowl; a person with more gifts than there are bowls has several entries in each, spaced apart.
 _Avoid_: Bucket, round, batch
 
 **Draw history**:

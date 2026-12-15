@@ -216,30 +216,58 @@ export class ThePresenting extends LitElement {
    * @param {Person | undefined} previous the person on screen before this draw
    */
   async _reveal(winner, previous) {
-    // names still in play, plus whoever was just drawn (who may be on 0 now)
-    const names = this.list
-      .filter((p) => Number(p.count) > 0 || p.uid === this.active)
-      .map((p) => p.name);
+    // only names still in play, plus whoever was just drawn (who may be on 0
+    // now): people who are done don't spin past
+    const inPlay = this.list.filter((p) => Number(p.count) > 0 || p.uid === this.active);
+    const names = inPlay.map((p) => p.name);
 
-    if (reducedMotion.matches || !canAnimateReel || names.length < 2) {
+    // Always spin, even with one name left: the same person twice in a row
+    // still needs to look like a fresh draw.
+    if (reducedMotion.matches || !canAnimateReel || !winner) {
       this.landedFromReel = false;
       return;
     }
 
-    /** @param {string | undefined} not */
-    const pick = (not) => {
-      const options = names.filter((n) => n !== not);
-      return options[Math.floor(Math.random() * options.length)];
+    // Near the end there are only a few gifts left to draw from, so the reel
+    // gets shorter and slower: the very last gift is a slow glide from the
+    // current name to the final one.
+    const giftsLeft = inPlay.reduce((sum, p) => sum + Math.max(0, Number(p.count)), 0) + 1;
+    let length = Math.max(2, Math.min(REEL.length, giftsLeft + 1));
+
+    /**
+     * A random name in play, avoiding the given neighbours where possible.
+     * @param {...(string | undefined)} not
+     */
+    const pick = (...not) => {
+      const options = names.filter((n) => !not.includes(n));
+      const from = options.length ? options : names.filter((n) => n !== not[0]);
+      const pool = from.length ? from : names;
+      return pool[Math.floor(Math.random() * pool.length)];
     };
 
     // the run starts on whoever is on screen now, so nothing vanishes when
-    // the reel starts; then random names, never the same twice in a row,
-    // ending on the winner. Padding sits above and below for mid-spin.
+    // the reel starts; then random names, never the same twice in a row where
+    // there's a choice, ending on the winner. Padding sits above and below.
     const start = previous?.name ?? pick(undefined);
-    const run = [start];
-    while (run.length < REEL.length - 1) run.push(pick(run.at(-1)));
-    if (run.at(-1) === winner) run[run.length - 1] = pick(winner);
-    run.push(winner);
+
+    // With exactly two names to alternate between, the reel only lands on
+    // the winner without a repeat if its length suits where it starts:
+    // Ben → Alice → Ben works in 3, not in 4. Nudge the length by one.
+    const pool = new Set(names);
+    if (pool.size === 2 && pool.has(start) && (start === winner) !== ((length - 1) % 2 === 0)) {
+      length += length < REEL.length ? 1 : -1;
+    }
+    const duration = REEL.duration * (0.6 + (0.4 * (length - 1)) / (REEL.length - 1));
+
+    // built backwards from the winner, so each name only has to differ from
+    // the one after it, and the first from the start too
+    /** @type {string[]} */
+    const run = Array(length);
+    run[0] = start;
+    run[length - 1] = winner;
+    for (let i = length - 2; i >= 1; i--) {
+      run[i] = i === 1 ? pick(run[i + 1], start) : pick(run[i + 1]);
+    }
 
     const reel = [...run];
     for (let i = 0; i < REEL.padding; i++) {
@@ -248,7 +276,7 @@ export class ThePresenting extends LitElement {
     }
 
     const first = REEL.padding;
-    const last = REEL.padding + REEL.length - 1;
+    const last = REEL.padding + length - 1;
 
     this.leavingSubtitle = previous ? this.subtitle(previous) : "";
     this.reel = reel;
@@ -270,7 +298,7 @@ export class ThePresenting extends LitElement {
     viewport.style.setProperty("--tight", `${tight}px`);
     viewport.style.setProperty("--spread", String(REEL.spread));
 
-    const timing = { duration: REEL.duration, fill: /** @type {const} */ ("forwards") };
+    const timing = { duration, fill: /** @type {const} */ ("forwards") };
 
     this.spin = [
       viewport.animate([{ "--pos": first }, { "--pos": last }], {

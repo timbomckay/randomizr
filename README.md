@@ -40,7 +40,16 @@ Each draw decrements that person's gift count and **writes straight back to `loc
 
 ### The draw order
 
-[`src/utils/stack.js`](src/utils/stack.js) doesn't just shuffle a flat list — that would happily hand someone two gifts in a row. Instead it deals gifts into *bowls*, one bowl per average gift count, shuffles each bowl, then flattens them. Someone with three gifts lands in three different bowls and so gets spread across the running order. [`shuffle.js`](src/utils/shuffle.js) is a plain Fisher-Yates.
+[`src/utils/stack.js`](src/utils/stack.js) doesn't just shuffle a flat list, which would happily hand someone three gifts in a row. It deals gifts into *bowls*, one per typical gift count (the median, so one big pile doesn't skew it):
+
+- **Everyone with a gift is in the first bowl**, so everyone goes once before anyone goes twice.
+- **Someone with fewer gifts** is spread evenly across the bowls, always including the first, so nobody waits until the end.
+- **Someone with more gifts** (everyone chipped in on small gifts for one person) gets several entries per bowl, spaced apart inside it.
+- **Each bowl is ordered so nobody comes up twice in a row**, including across the hand-off between bowls, whenever that's possible. It only happens when it can't be avoided, such as one person holding most of the gifts left.
+
+The order is worked out from the saved counts each time presenting starts, so a game resumed halfway through re-deals what's left the same way.
+
+The reveal (`src/views/presenting`) only spins through people who still have gifts. It gets shorter and slower as the gifts run out, down to a slow glide for the very last one. It always spins, so the same person drawn twice in a row is still clearly a new draw.
 
 ## Stack
 
