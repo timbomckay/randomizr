@@ -8,9 +8,17 @@ import "../../components/the-clock.js";
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-// Delay before each flicker frame: starts fast and slows into the landing,
-// about 1.2s in all.
-const FLICKER_DELAYS = Array.from({ length: 15 }, (_, i) => 40 + i * 6);
+// The reel: a column of full-screen names that scrolls up and eases to a stop
+// on the person drawn. Tune the feel here.
+const REEL = {
+  /** names that pass by, including the one it lands on */
+  length: 24,
+  duration: 2800,
+  /** fast start, long gentle stop */
+  easing: "cubic-bezier(0.12, 0.8, 0.2, 1)",
+  /** motion blur at full speed, clearing as the reel slows */
+  blur: 16,
+};
 
 const DRAW_KEYS = new Set([" ", "Enter", "ArrowRight"]);
 
@@ -19,7 +27,7 @@ export class ThePresenting extends LitElement {
     list: { state: true },
     history: { state: true },
     active: { state: true },
-    flickerName: { state: true },
+    reel: { state: true },
   };
 
   constructor() {
@@ -29,10 +37,12 @@ export class ThePresenting extends LitElement {
     this.history = [];
     /** @type {string | undefined} uid of the person just drawn */
     this.active = undefined;
-    /** @type {string | null} name shown while the reveal is running */
-    this.flickerName = null;
-    /** @type {ReturnType<typeof setTimeout> | undefined} */
-    this.flickerTimer = undefined;
+    /** @type {string[] | null} names on the reel while it's spinning */
+    this.reel = null;
+    /** @type {Animation[]} */
+    this.spin = [];
+    /** whether the last draw landed off the reel, or should fade in */
+    this.landedFromReel = false;
     this.stack = stackGenerator();
     this.total = 0;
   }
@@ -42,7 +52,7 @@ export class ThePresenting extends LitElement {
   }
 
   get revealing() {
-    return this.flickerName != null;
+    return this.reel != null;
   }
 
   connectedCallback() {
@@ -61,32 +71,43 @@ export class ThePresenting extends LitElement {
   disconnectedCallback() {
     this.removeEventListener("click", this._advance);
     window.removeEventListener("keydown", this._handleKeydown);
-    clearTimeout(this.flickerTimer);
+    this.spin.forEach((a) => a.cancel());
 
     super.disconnectedCallback();
   }
 
+  reelTemplate() {
+    return html`
+      <div class="reel" aria-hidden="true">
+        <div class="strip">
+          ${(this.reel ?? []).map(
+            (name) =>
+              html`<div class="cell">
+                <h1>${name}</h1>
+                <h2>&nbsp;</h2>
+              </div>`,
+          )}
+        </div>
+      </div>
+    `;
+  }
+
   titleTemplate() {
-    if (this.revealing) {
-      return html`
-        <h1 class="flicker" aria-hidden="true">${this.flickerName}</h1>
-        <h2 class="placeholder" aria-hidden="true">&nbsp;</h2>
-      `;
-    }
+    if (this.revealing) return this.reelTemplate();
 
     const person = this.identity;
 
     if (person == null) {
-      return html`<h1 class="ending landed">Merry Christmas</h1>`;
+      return html`<h1 class="ending fade">Merry Christmas</h1>`;
     }
 
-    // keyed on the draw number so the landing animation replays every draw,
-    // even when there's no flicker in between (reduced motion)
+    // keyed on the draw number so the elements, and their entrance
+    // animations, are fresh for every draw
     return keyed(
       this.history.length,
       html`
-        <h1 class="landed">${person.name}</h1>
-        <h2 class="landed">${this.subtitle(person)}</h2>
+        <h1 class=${this.landedFromReel ? "" : "fade"}>${person.name}</h1>
+        <h2 class="fade">${this.subtitle(person)}</h2>
       `,
     );
   }
@@ -123,7 +144,7 @@ export class ThePresenting extends LitElement {
     this.dispatchEvent(new CustomEvent("end"));
   }
 
-  /** Skips a running reveal, otherwise draws the next person. */
+  /** Skips a spinning reel to its stop, otherwise draws the next person. */
   _advance = () => {
     if (this.revealing) {
       this._land();
@@ -147,42 +168,58 @@ export class ThePresenting extends LitElement {
 
     updateStorage(this.list);
 
-    this._reveal();
+    this._reveal(target?.name ?? "");
   }
 
-  _reveal() {
+  /** @param {string} winner */
+  async _reveal(winner) {
     // names still in play, plus whoever was just drawn (who may be on 0 now)
     const names = this.list
       .filter((p) => Number(p.count) > 0 || p.uid === this.active)
       .map((p) => p.name);
 
     if (reducedMotion.matches || names.length < 2) {
-      this._land();
+      this.landedFromReel = false;
       return;
     }
 
-    let frame = 0;
+    // a random run of names that never repeats back to back, ending on the
+    // winner
+    const reel = [winner];
+    while (reel.length < REEL.length) {
+      const options = names.filter((n) => n !== reel[0]);
+      reel.unshift(options[Math.floor(Math.random() * options.length)]);
+    }
 
-    const tick = () => {
-      if (frame === FLICKER_DELAYS.length) {
-        this._land();
-        return;
-      }
+    this.reel = reel;
+    this.landedFromReel = true;
+    await this.updateComplete;
 
-      // never show the same name twice in a row, or the flicker looks stuck
-      const options = names.filter((n) => n !== this.flickerName);
-      this.flickerName = options[Math.floor(Math.random() * options.length)];
+    const viewport = this.renderRoot.querySelector(".reel");
+    const strip = this.renderRoot.querySelector(".strip");
+    if (!(viewport instanceof HTMLElement) || !(strip instanceof HTMLElement)) return;
 
-      this.flickerTimer = setTimeout(tick, FLICKER_DELAYS[frame++]);
-    };
+    const distance = (reel.length - 1) * viewport.clientHeight;
+    /** @type {KeyframeAnimationOptions} */
+    const timing = { duration: REEL.duration, easing: REEL.easing, fill: "forwards" };
 
-    tick();
+    this.spin = [
+      strip.animate(
+        [{ transform: "translateY(0)" }, { transform: `translateY(-${distance}px)` }],
+        timing,
+      ),
+      viewport.animate([{ filter: `blur(${REEL.blur}px)` }, { filter: "blur(0)" }], timing),
+    ];
+
+    const spin = this.spin;
+    // a cancelled spin rejects, and a skipped one has already landed
+    spin[0].finished.then(() => spin === this.spin && this._land()).catch(() => {});
   }
 
   _land() {
-    clearTimeout(this.flickerTimer);
-    this.flickerTimer = undefined;
-    this.flickerName = null;
+    this.spin.forEach((a) => a.cancel());
+    this.spin = [];
+    this.reel = null;
   }
 
   /** @param {KeyboardEvent} e */
@@ -193,7 +230,6 @@ export class ThePresenting extends LitElement {
       // a button tabbed to (close, fullscreen) keeps its own Enter/Space.
       // Mouse clicks don't leave focus behind: see blurAfterClick in the-app.
       if (e.composedPath()[0] instanceof HTMLButtonElement) return;
-
       e.preventDefault();
       this._advance();
     }
@@ -223,11 +259,6 @@ export class ThePresenting extends LitElement {
         font-size: 10rem;
       }
 
-      h1.flicker {
-        opacity: 0.7;
-        filter: blur(1px);
-      }
-
       h2 {
         text-align: center;
         font-size: 1.5rem;
@@ -235,37 +266,32 @@ export class ThePresenting extends LitElement {
         font-weight: 600;
       }
 
-      .landed {
-        animation: fade-in 300ms ease-out;
+      /* Each cell lays out exactly like the landed name, with an invisible
+         subtitle, so the reel stops on the same spot the name then sits. */
+      .reel {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        container-type: size;
       }
 
-      h1.landed {
-        animation-name: land;
+      .cell {
+        display: grid;
+        place-content: center;
+        height: 100cqh;
       }
 
-      @keyframes land {
-        from {
-          opacity: 0.7;
-          transform: scale(0.85);
-        }
-        60% {
-          transform: scale(1.05);
-        }
-        to {
-          opacity: 1;
-          transform: scale(1);
-        }
+      .cell h2 {
+        visibility: hidden;
+      }
+
+      .fade {
+        animation: fade-in 400ms ease-out;
       }
 
       @keyframes fade-in {
         from {
           opacity: 0;
-        }
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        h1.landed {
-          animation-name: fade-in;
         }
       }
 
