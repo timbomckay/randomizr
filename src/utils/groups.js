@@ -1,6 +1,3 @@
-/** Kids are people under this age on the day of the draw. */
-export const KID_AGE = 12;
-
 /**
  * Age in whole years on a day, or undefined without a birthday.
  * @param {string | undefined} birthday YYYY-MM-DD, as a date input gives it
@@ -16,28 +13,28 @@ export function ageOn(birthday, day = new Date()) {
 }
 
 /**
- * Under 12 today. Someone with no birthday counts as a grown-up.
+ * The kids' age or under on the day. With a kids' age of 0 there are no
+ * kids, and someone with no birthday is always an adult.
  * @param {import("./storage.js").Person} person
+ * @param {number} kidsAge
  * @param {Date} [day]
  */
-export function isKid(person, day) {
+export function isKid(person, kidsAge, day) {
   const age = ageOn(person.birthday, day);
-  return age !== undefined && age < KID_AGE;
+  return kidsAge > 0 && age !== undefined && age <= kidsAge;
 }
 
 /**
- * The groups that draw one after another: kids, then everyone else. With
- * kids first off, or no kids, everyone is one group. Empty groups are left
- * out.
+ * The groups that draw one after another: kids, then adults. With no kids
+ * everyone is one group. Empty groups are left out.
  * @param {import("./storage.js").Person[]} people
- * @param {boolean} kidsFirst
+ * @param {number} kidsAge
  * @param {Date} [day]
  * @returns {import("./storage.js").Person[][]}
  */
-export function groupsOf(people, kidsFirst, day) {
-  if (!kidsFirst) return [people];
-  const kids = people.filter((p) => isKid(p, day));
-  const rest = people.filter((p) => !isKid(p, day));
+export function groupsOf(people, kidsAge, day) {
+  const kids = people.filter((p) => isKid(p, kidsAge, day));
+  const rest = people.filter((p) => !isKid(p, kidsAge, day));
   return [kids, rest].filter((group) => group.length > 0);
 }
 

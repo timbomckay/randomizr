@@ -17,15 +17,19 @@ The gift count given to everyone at once, to start a new round or undo a test ru
 _Avoid_: Starting count, original count, reset count
 
 **Group**:
-A set of people who draw together, before or after another group. With kids first, the kids open all their gifts, then everyone else; with everyone together there is one group.
+A set of people who draw together, before or after another group. With kids first, the kids open all their gifts, then the adults; with everyone together there is one group.
 _Avoid_: Tier, bracket, age group
 
 **Kid**:
-A person under 12 on the day of the draw, worked out from their birthday. Everyone else, including anyone with no birthday, is an adult.
+A person at or under the kids' age on the day of the draw, worked out from their birthday. Everyone else, including anyone with no birthday, is an adult.
 _Avoid_: Child, minor, little one; grown-up for adult
 
+**Kids' age**:
+The oldest age that still counts as a kid, 12 unless changed. Remembered between visits. At 0 there are no kids, and everyone draws together.
+_Avoid_: Age limit, cutoff, threshold
+
 **Kids first**:
-The choice, remembered between visits, to have the kids' group draw before everyone else. Its opposite is everyone together.
+The kids' group draws all its gifts before the adults. It is on whenever the kids' age is above 0.
 _Avoid_: Kids mode, age order
 
 ## The draw
@@ -57,7 +61,7 @@ The setup screen listing everyone and their gift counts, adjusted each round bef
 _Avoid_: List view, setup view
 
 **Menu**:
-The ⋮ in the top-right corner, on every screen. On the entries screen: reset gifts (give everyone the default count), people (add, remove, birthdays), kids first, full screen. While presenting: full screen and back to the list.
+The ⋮ in the top-right corner, on every screen. On the entries screen: reset gifts (give everyone the default count), people (add, remove, birthdays), kids first (set the kids' age), full screen. While presenting: full screen and back to the list.
 _Avoid_: Settings panel, drawer
 
 **Presenting**:

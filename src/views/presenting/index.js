@@ -241,8 +241,9 @@ export class ThePresenting extends LitElement {
     // now): people who are done don't spin past. With kids first, only the
     // winner's own group spins: a grown-up who can't win yet doesn't either.
     const drawn = this.list.find((p) => p.uid === this.active);
+    const { kidsAge } = getSettings();
     const sameGroup = (/** @type {Person} */ p) =>
-      !drawn || !getSettings().kidsFirst || isKid(p) === isKid(drawn);
+      !drawn || isKid(p, kidsAge) === isKid(drawn, kidsAge);
     const inPlay = this.list.filter(
       (p) => (Number(p.count) > 0 || p.uid === this.active) && sameGroup(p),
     );

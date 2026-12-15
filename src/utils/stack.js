@@ -157,12 +157,12 @@ export function drawOrder(people) {
 
 /**
  * Yields person uids in draw order, from the gift counts saved right now.
- * With kids first on, the kids draw all their gifts, then everyone else;
+ * Kids draw all their gifts, then the adults;
  * each group is dealt into its own bowls.
  * @returns {Generator<string, void>}
  */
 export function* stackGenerator() {
-  for (const group of groupsOf(getStorage(), getSettings().kidsFirst)) {
+  for (const group of groupsOf(getStorage(), getSettings().kidsAge)) {
     yield* drawOrder(group);
   }
 }

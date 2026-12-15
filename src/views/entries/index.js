@@ -1,7 +1,7 @@
 import { LitElement, html, css } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { base } from "../../styles/base.js";
-import { getStorage, updateStorage, isKid, byBirth } from "../../utils/index.js";
+import { getStorage, updateStorage, getSettings, isKid, byBirth } from "../../utils/index.js";
 
 /** @typedef {import("../../utils/storage.js").Person} Person */
 
@@ -37,8 +37,9 @@ export class TheEntries extends LitElement {
   /** Kids and adults under their own headings, each oldest first. */
   groupsTemplate() {
     const people = byBirth(this.list);
-    const kids = people.filter((p) => isKid(p));
-    const adults = people.filter((p) => !isKid(p));
+    const { kidsAge } = getSettings();
+    const kids = people.filter((p) => isKid(p, kidsAge));
+    const adults = people.filter((p) => !isKid(p, kidsAge));
     if (!kids.length || !adults.length) return this.listTemplate(people);
     return html`
       <section>
@@ -46,7 +47,7 @@ export class TheEntries extends LitElement {
         ${this.listTemplate(adults)}
       </section>
       <section>
-        <h2>Kids</h2>
+        <h2>Kids <span class="age">${kidsAge} and under</span></h2>
         ${this.listTemplate(kids)}
       </section>
     `;
@@ -148,6 +149,12 @@ export class TheEntries extends LitElement {
         letter-spacing: 0.05em;
         text-transform: uppercase;
         color: var(--slate-500);
+      }
+
+      .age {
+        font-weight: 600;
+        text-transform: none;
+        letter-spacing: normal;
       }
 
       .total {

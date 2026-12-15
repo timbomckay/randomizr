@@ -31,16 +31,19 @@ const SettingsName = "randomizr:settings";
  * @typedef {object} Settings
  * @property {string} defaultCount the gift count last given to everyone,
  *   also used for people added after
- * @property {boolean} kidsFirst kids open all their gifts before everyone
- *   else; off means everyone draws together
+ * @property {number} kidsAge people this age or under on the day are kids,
+ *   who open all their gifts before the adults; 0 draws everyone together
  */
 
 /** @returns {Settings} */
 export function getSettings() {
   /** @type {Settings} */
-  const defaults = { defaultCount: "1", kidsFirst: true };
+  const defaults = { defaultCount: "1", kidsAge: 12 };
   try {
-    return { ...defaults, ...JSON.parse(localStorage.getItem(SettingsName) ?? "{}") };
+    const { kidsFirst, ...saved } = JSON.parse(localStorage.getItem(SettingsName) ?? "{}");
+    // the earlier on/off switch: off became an age of 0
+    if (kidsFirst === false && saved.kidsAge === undefined) saved.kidsAge = 0;
+    return { ...defaults, ...saved };
   } catch {
     return defaults;
   }

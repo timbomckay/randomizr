@@ -12,11 +12,13 @@ const ICONS = {
     "M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z",
   enterFullscreen: "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z",
   exitFullscreen: "M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z",
-  check: "M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",
+  kids: "M9 11.75c-.69 0-1.25.56-1.25 1.25s.56 1.25 1.25 1.25 1.25-.56 1.25-1.25-.56-1.25-1.25-1.25zm6 0c-.69 0-1.25.56-1.25 1.25s.56 1.25 1.25 1.25 1.25-.56 1.25-1.25-.56-1.25-1.25-1.25zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8 0-.29.02-.58.05-.86 2.36-1.05 4.23-2.98 5.21-5.37C11.07 8.33 14.05 10 17.42 10c.78 0 1.53-.09 2.25-.26.21.71.33 1.47.33 2.26 0 4.41-3.59 8-8 8z",
   back: "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z",
   close:
     "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
 };
+
+const TITLES = { gifts: "Reset gifts", people: "People", kids: "Kids first" };
 
 /** @param {string} d */
 const icon = (d) => html`<svg aria-hidden="true" viewBox="0 0 24 24"><path d=${d} /></svg>`;
@@ -38,7 +40,7 @@ export class TheMenu extends LitElement {
     count: { state: true },
     added: { state: true },
     people: { state: true },
-    kidsFirst: { state: true },
+    kidsAge: { state: true },
   };
 
   constructor() {
@@ -48,7 +50,7 @@ export class TheMenu extends LitElement {
     this.fullscreen = document.fullscreenElement != null;
     /** whether the dropdown is open */
     this.expanded = false;
-    /** @type {"gifts" | "people"} which dialog is showing */
+    /** @type {"gifts" | "people" | "kids"} which dialog is showing */
     this.view = "gifts";
     /** the default count: given to everyone at once, and to new people */
     this.count = getSettings().defaultCount;
@@ -56,8 +58,8 @@ export class TheMenu extends LitElement {
     this.added = "";
     /** @type {Person[]} everyone, re-read whenever the people dialog opens */
     this.people = [];
-    /** kids open all their gifts before everyone else */
-    this.kidsFirst = getSettings().kidsFirst;
+    /** people this age or under are kids and draw first; 0 means no split */
+    this.kidsAge = getSettings().kidsAge;
     /** set when a press outside the open dropdown is only closing it */
     this.dismissing = false;
   }
@@ -115,9 +117,9 @@ export class TheMenu extends LitElement {
                 <button class="item" @click=${() => this.show("people")}>
                   ${icon(ICONS.people)} People
                 </button>
-                <button class="item" aria-pressed=${this.kidsFirst} @click=${this.toggleKidsFirst}>
-                  <span class="tick">${this.kidsFirst ? icon(ICONS.check) : nothing}</span>
-                  Kids first
+                <button class="item" @click=${() => this.show("kids")}>
+                  ${icon(ICONS.kids)} Kids first
+                  <span class="hint">${this.kidsAge > 0 ? `${this.kidsAge} and under` : "Off"}</span>
                 </button>
                 <hr />
               `
@@ -140,12 +142,18 @@ export class TheMenu extends LitElement {
 
       <dialog aria-labelledby="menu-title" @click=${this.closeOnBackdrop}>
         <header>
-          <h2 id="menu-title">${this.view === "gifts" ? "Reset gifts" : "People"}</h2>
+          <h2 id="menu-title">${TITLES[this.view]}</h2>
           <button class="close" @click=${this.close} aria-label="Close">
             ${icon(ICONS.close)}
           </button>
         </header>
-        ${this.view === "gifts" ? this.giftsTemplate() : this.peopleTemplate()}
+        ${
+          this.view === "gifts"
+            ? this.giftsTemplate()
+            : this.view === "kids"
+              ? this.kidsTemplate()
+              : this.peopleTemplate()
+        }
       </dialog>
     `;
   }
@@ -171,15 +179,44 @@ export class TheMenu extends LitElement {
     `;
   }
 
+  kidsTemplate() {
+    return html`
+      <p>Kids open all their gifts before the adults. Set the age to 0 to draw everyone together.</p>
+      <form @submit=${this.setKidsAge}>
+        <label>
+          Kids are
+          <input
+            class="count"
+            type="number"
+            name="age"
+            min="0"
+            max="99"
+            aria-label="Kids' age"
+            .value=${String(this.kidsAge)}
+          />
+          and under
+        </label>
+        <button class="button" type="submit">Apply</button>
+      </form>
+    `;
+  }
+
   peopleTemplate() {
     return html`
-      <p>A birthday is optional. With Kids first on, anyone under 12 on the day draws first; no birthday counts as a grown-up.</p>
+      <p>
+        A birthday is optional.
+        ${
+          this.kidsAge > 0
+            ? `Anyone ${this.kidsAge} or under on the day is a kid and draws first; no birthday counts as an adult.`
+            : "Kids first is off, so everyone draws together."
+        }
+      </p>
       <ul>
         ${this.people.map(
           (person) =>
             html`<li>
               <span class="who">
-                ${person.name} ${isKid(person) ? html`<span class="kid">kid</span>` : nothing}
+                ${person.name} ${isKid(person, this.kidsAge) ? html`<span class="kid">kid</span>` : nothing}
               </span>
               <input
                 type="date"
@@ -227,7 +264,7 @@ export class TheMenu extends LitElement {
     this.expanded = e.newState === "open";
   }
 
-  /** @param {"gifts" | "people"} view */
+  /** @param {"gifts" | "people" | "kids"} view */
   async show(view) {
     this.dropdown.hidePopover();
     this.view = view;
@@ -360,11 +397,17 @@ export class TheMenu extends LitElement {
     this.changed();
   }
 
-  toggleKidsFirst() {
-    this.kidsFirst = !this.kidsFirst;
-    updateSettings({ kidsFirst: this.kidsFirst });
+  /** @param {SubmitEvent} e */
+  setKidsAge = (e) => {
+    e.preventDefault();
+
+    const data = new FormData(/** @type {HTMLFormElement} */ (e.target));
+    this.kidsAge = Math.min(99, Math.max(0, parseInt(String(data.get("age"))) || 0));
+    updateSettings({ kidsAge: this.kidsAge });
+
     this.changed();
-  }
+    this.close();
+  };
 
   /** @param {Person} person */
   removePerson(person) {
@@ -449,15 +492,12 @@ export class TheMenu extends LitElement {
         color: var(--slate-500);
       }
 
-      .tick {
-        display: grid;
-        place-content: center;
-        width: 1.25rem;
-        height: 1.25rem;
-      }
-
-      .tick svg {
-        color: var(--green-700);
+      .hint {
+        margin-left: auto;
+        padding-left: 1rem;
+        font-size: 0.8125rem;
+        font-weight: 500;
+        color: var(--slate-500);
       }
 
       .item:hover,
