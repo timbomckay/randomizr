@@ -3,7 +3,7 @@
 // font. Before any letter locks, the number of letters keeps changing too, so
 // nobody can count their way to the answer. Tune the feel here.
 export const SCRAMBLE = {
-  duration: 3200,
+  duration: 2000,
   /** share of the time before the first letter locks */
   hold: 0.45,
   /** how often an unlocked letter changes, in ms */
