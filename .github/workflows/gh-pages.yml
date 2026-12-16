@@ -36,7 +36,7 @@ jobs:
       # No build step: the app is served exactly as committed. Copy only the
       # files the page loads, so docs and scripts aren't published.
       - name: Stage site
-        run: mkdir _site && cp -R index.html src assets vendor _site/
+        run: mkdir _site && cp -R index.html remote.html src assets vendor _site/
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
