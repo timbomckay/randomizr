@@ -38,33 +38,48 @@ export class TheRemote extends LitElement {
     this.retryTimer = undefined;
     /** when the display was last heard from */
     this.heard = 0;
+    /** failed attempts in a row; a problem is only shown after a few */
+    this.failures = 0;
     // the display resends its state as a heartbeat; silence means it's gone
     setInterval(() => {
-      if (this.status === "connected" && Date.now() - this.heard > HEARTBEAT * 3) {
-        this.status = "connecting";
-        this.connect();
-      }
+      if (this.status === "connected" && Date.now() - this.heard > HEARTBEAT * 3) this.restart();
     }, HEARTBEAT);
   }
 
   connectedCallback() {
     super.connectedCallback();
     if (this.code.length === 4) this.join(this.code);
-    // a phone that slept has usually lost the connection: rejoin on waking
+    // A phone that slept or lost signal has usually lost the connection too,
+    // often without saying so: start over as soon as it's back.
     document.addEventListener("visibilitychange", this.wake);
+    window.addEventListener("pageshow", this.wake);
+    window.addEventListener("online", this.wake);
   }
 
   disconnectedCallback() {
     document.removeEventListener("visibilitychange", this.wake);
+    window.removeEventListener("pageshow", this.wake);
+    window.removeEventListener("online", this.wake);
     this.peer?.destroy();
     super.disconnectedCallback();
   }
 
   wake = () => {
-    if (document.visibilityState === "visible" && this.code && this.status !== "connected") {
-      this.join(this.code);
-    }
+    if (document.visibilityState !== "visible" || !this.code) return;
+    const fresh = this.status === "connected" && Date.now() - this.heard < HEARTBEAT * 2;
+    if (!fresh) this.restart();
   };
+
+  /** Drops whatever is left of the old connection and joins again now. */
+  restart() {
+    if (!this.code) return;
+    this.failures = 0;
+    this.conn?.close();
+    this.conn = undefined;
+    this.peer?.destroy();
+    this.peer = undefined;
+    this.join(this.code);
+  }
 
   /** @param {string} code */
   async join(code) {
@@ -78,8 +93,7 @@ export class TheRemote extends LitElement {
     try {
       Peer = await loadPeer();
     } catch {
-      this.status = "offline";
-      this.retry();
+      this.fail("offline");
       return;
     }
 
@@ -90,13 +104,13 @@ export class TheRemote extends LitElement {
       peer.on("disconnected", () => !peer.destroyed && peer.reconnect());
       peer.on("error", (err) => {
         if (this.peer !== peer) return;
-        // no display has this room open (wrong code, or the TV is off)
-        this.status = err.type === "peer-unavailable" ? "missing" : "offline";
+        // no display has this room open: the TV is reloading, off, or it's
+        // the wrong code. Anything else is the connection service.
         if (err.type !== "peer-unavailable") {
           peer.destroy();
           this.peer = undefined;
         }
-        this.retry();
+        this.fail(err.type === "peer-unavailable" ? "missing" : "offline");
       });
     } else if (this.peer.open) {
       this.connect();
@@ -111,6 +125,7 @@ export class TheRemote extends LitElement {
     conn.on("open", () => {
       if (this.conn !== conn) return;
       this.status = "connected";
+      this.failures = 0;
       this.heard = Date.now();
     });
     conn.on("data", (data) => {
@@ -119,15 +134,21 @@ export class TheRemote extends LitElement {
       this.state = /** @type {State} */ (data);
     });
     conn.on("close", () => {
-      if (this.conn !== conn) return;
-      this.status = "connecting";
-      this.retry();
+      if (this.conn === conn) this.fail("missing");
     });
   }
 
-  retry() {
+  /**
+   * An attempt failed: try again soon, sooner at first. The first few
+   * failures still read as connecting, since most are a blip.
+   * @param {"missing" | "offline"} why
+   */
+  fail(why) {
+    this.failures += 1;
+    this.status = this.failures >= 3 ? why : "connecting";
     clearTimeout(this.retryTimer);
-    this.retryTimer = setTimeout(() => this.code && this.join(this.code), 3000);
+    const wait = Math.min(8000, 500 * 2 ** this.failures);
+    this.retryTimer = setTimeout(() => this.code && this.join(this.code), wait);
   }
 
   /** @param {Command} command */
@@ -170,10 +191,20 @@ export class TheRemote extends LitElement {
     return html`
       <header>
         <span class="dot ${this.status}"></span>
-        <span>${STATUS[this.status]} <strong>${this.code}</strong></span>
+        <span class="status">
+          ${this.status === "connecting" && this.state ? "Reconnecting to" : STATUS[this.status]}
+          <strong>${this.code}</strong>
+        </span>
+        ${this.status === "missing" || this.status === "offline"
+          ? html`<button class="link" @click=${this.restart}>Retry</button>`
+          : nothing}
         <button class="link" @click=${this.leave}>Change</button>
       </header>
-      ${this.state && this.status === "connected" ? this.controlsTemplate(this.state) : nothing}
+      ${this.state
+        ? html`<div class=${this.status === "connected" ? "" : "stale"} ?inert=${this.status !== "connected"}>
+            ${this.controlsTemplate(this.state)}
+          </div>`
+        : nothing}
     `;
   }
 
@@ -283,9 +314,17 @@ export class TheRemote extends LitElement {
         color: white;
       }
 
+      header .status {
+        margin-right: auto;
+      }
+
       header .link {
-        margin-left: auto;
         color: white;
+      }
+
+      .stale {
+        opacity: 0.5;
+        transition: opacity 200ms;
       }
 
       .dot {
@@ -451,8 +490,8 @@ const STATUS = {
   idle: "",
   connecting: "Connecting to",
   connected: "Connected to",
-  missing: "No TV found with code",
-  offline: "Can't reach the connection service. Retrying for",
+  missing: "Waiting for the TV with code",
+  offline: "No connection yet. Still trying",
 };
 
 customElements.define("the-remote", TheRemote);
