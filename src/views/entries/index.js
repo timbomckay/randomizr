@@ -29,7 +29,7 @@ export class TheEntries extends LitElement {
       ${this.groupsTemplate()}
 
       <div class="actions">
-        <button class="button" type="button" @click="${this.start}">Show</button>
+        <button class="button" type="button" @click="${this.start}">Start</button>
       </div>
     `;
   }

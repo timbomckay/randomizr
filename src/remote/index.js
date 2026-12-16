@@ -226,7 +226,7 @@ export class TheRemote extends LitElement {
             `
           : html`
               <p class="count">${state.total} gifts to open</p>
-              <button class="big" @click=${() => this.send({ type: "present" })}>Show</button>
+              <button class="big" @click=${() => this.send({ type: "present" })}>Start</button>
             `}
       </section>
 

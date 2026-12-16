@@ -1,6 +1,6 @@
 # randomizr
 
-A **Gifts Randomizr** — a full-screen party app for drawing names at random, one gift at a time. Add everyone to the list with how many gifts they have, hit **Show**, then click through to reveal who's up next.
+A **Gifts Randomizr** — a full-screen party app for drawing names at random, one gift at a time. Add everyone to the list with how many gifts they have, hit **Start**, then click through to reveal who's up next.
 
 Live at [timbomckay.github.io/randomizr](https://timbomckay.github.io/randomizr/).
 
