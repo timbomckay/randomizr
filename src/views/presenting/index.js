@@ -9,6 +9,8 @@ import {
   isKid,
   logDraw,
   logSkip,
+  getHistory,
+  roundStats,
 } from "../../utils/index.js";
 import "../../components/the-clock.js";
 
@@ -87,6 +89,9 @@ function wheel(t, up) {
 /** what the reel lands on once every gift is opened */
 const ENDING = "Merry Christmas";
 
+/** The round's stats appear under the ending after this long, one at a time. */
+const STATS = { delay: 6000, every: 5000 };
+
 const DRAW_KEYS = new Set([" ", "Enter", "ArrowRight"]);
 
 export class ThePresenting extends LitElement {
@@ -95,6 +100,7 @@ export class ThePresenting extends LitElement {
     history: { state: true },
     active: { state: true },
     reel: { state: true },
+    stat: { state: true },
   };
 
   constructor() {
@@ -124,6 +130,13 @@ export class ThePresenting extends LitElement {
     this.total = 0;
     /** @type {Person | undefined} the person on screen, if removed mid-game */
     this.gone = undefined;
+    /** @type {string[]} the round's stats, worked out when the ending lands */
+    this.stats = [];
+    /** which stat is showing under the ending; -1 before the first */
+    this.stat = -1;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    this.statTimer = undefined;
+    this.statsStarted = false;
   }
 
   get identity() {
@@ -154,6 +167,7 @@ export class ThePresenting extends LitElement {
     this.removeEventListener("click", this._advance);
     window.removeEventListener("keydown", this._handleKeydown);
     this.spin.forEach((a) => a.cancel());
+    clearTimeout(this.statTimer);
 
     super.disconnectedCallback();
   }
@@ -179,7 +193,12 @@ export class ThePresenting extends LitElement {
     const person = this.identity;
 
     if (person == null) {
-      return html`<h1 class="ending ${this.landedFromReel ? "" : "fade"}">${ENDING}</h1>`;
+      return html`<div class="finale">
+        <h1 class="ending ${this.landedFromReel ? "" : "fade"}">${ENDING}</h1>
+        ${this.stat >= 0
+          ? keyed(this.stat, html`<p class="stat">${this.stats[this.stat]}</p>`)
+          : nothing}
+      </div>`;
     }
 
     // keyed on the draw number so the element, and its entrance animation,
@@ -189,6 +208,29 @@ export class ThePresenting extends LitElement {
       html`<h1 class=${this.landedFromReel ? "" : "fade"}>${person.name}</h1>`,
     );
   }
+
+  /** @param {Map<string, unknown>} changed */
+  updated(changed) {
+    super.updated(changed);
+    // the ending has landed: start the stats, once
+    const ended = !this.revealing && !this.identity && this.history.length > 0;
+    if (ended && !this.statsStarted) {
+      this.statsStarted = true;
+      const year = new Date().getFullYear();
+      this.stats = roundStats(
+        getHistory(String(year)),
+        this.list,
+        getSettings().kidsAge,
+        getHistory(String(year - 1)),
+      );
+      if (this.stats.length) this.statTimer = setTimeout(this._nextStat, STATS.delay);
+    }
+  }
+
+  _nextStat = () => {
+    this.stat = (this.stat + 1) % this.stats.length;
+    this.statTimer = setTimeout(this._nextStat, STATS.every);
+  };
 
   announcement() {
     if (this.revealing) return "";
@@ -516,6 +558,42 @@ export class ThePresenting extends LitElement {
 
       h1.ending {
         font-size: 10rem;
+      }
+
+      /* the stats sit under the ending without moving it off centre */
+      .finale {
+        position: relative;
+      }
+
+      .stat {
+        position: absolute;
+        top: 100%;
+        left: 50%;
+        width: max-content;
+        max-width: 90vw;
+        margin-top: 2.5rem;
+        font-size: 2rem;
+        font-weight: 700;
+        letter-spacing: var(--tracking-tight);
+        color: white;
+        text-shadow: 0 2px 12px rgb(0 0 0 / 0.45);
+        text-align: center;
+        text-wrap: balance;
+        transform: translateX(-50%);
+        animation: stat-in 600ms ease-out;
+      }
+
+      @keyframes stat-in {
+        from {
+          opacity: 0;
+          transform: translate(-50%, 0.75rem);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .stat {
+          animation-name: fade-in;
+        }
       }
 
       /* The strip scrolls as one piece. Each cell is a full-screen box laid

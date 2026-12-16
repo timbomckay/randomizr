@@ -37,7 +37,7 @@ The **⋮ menu** in the corner holds everything else: reset gifts, people (add, 
 
 **Phone remote** — `remote.html` on a phone, paired with the display by a QR code or a four-letter room code. It draws, skips, starts and stops presenting, and changes anyone's gift count mid-game. The two connect over WebRTC through PeerJS's public signaling service ([ADR 0003](docs/adr/0003-webrtc-phone-remote.md)); the display works the same without it.
 
-Each draw decrements that person's gift count and **writes straight back to `localStorage`**, so a session is persistent and picks up where it left off. Once everyone reaches zero the screen settles on "Merry Christmas".
+Each draw decrements that person's gift count and **writes straight back to `localStorage`**, so a session is persistent and picks up where it left off. Once everyone reaches zero the screen settles on "Merry Christmas", and after a few seconds the year's **stats** cycle underneath it, worked out from the draw history ([`src/utils/stats.js`](src/utils/stats.js)), with comparisons to last year where the change is big.
 
 > Testing tip: draws are destructive. They lower counts in the `randomizr` key and add to the draw history in `randomizr:history`. Use Reset gifts and Draw history › Clear this year, or back up and restore both keys.
 
@@ -92,6 +92,7 @@ src/
     groups.js     kids and adults, ages from birthdays
     shuffle.js    Fisher-Yates
     storage.js    localStorage: people, settings, draw history
+    stats.js      the end-of-game stats
   index.css       page styles and colour tokens
 assets/           fonts and images
 vendor/           Lit, PeerJS, lean-qr, copied from node_modules (committed)

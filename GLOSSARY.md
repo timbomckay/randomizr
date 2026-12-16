@@ -50,6 +50,10 @@ _Avoid_: Bucket, round, batch
 Every draw this year, in order, with when it happened and whether it was skipped. Kept until cleared, so it can be checked later.
 _Avoid_: Log, past picks
 
+**Stats**:
+Fun facts about the year's draws (most gifts, quickest opener, most patient, and so on), shown one at a time under the ending, compared with last year where the change is big.
+_Avoid_: Report, awards, analytics
+
 **Skip**:
 Passing over the person just drawn because they aren't there. Their gift goes back, they come up again later in their own group, and the next person is drawn.
 _Avoid_: Undo, pass, come back
