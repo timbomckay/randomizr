@@ -8,7 +8,7 @@ Randomizr decides who opens the next gift at our family Christmas gathering. It 
 
 ## Working on it
 
-- Draws are destructive: each one writes the lower gift count straight back to `localStorage` (the `randomizr` key) and adds to the year's draw history (`randomizr:history`). Back up and restore both around a test draw.
+- Draws are destructive: each one writes the lower gift count straight back to `localStorage` (the `randomizr` key) and adds to the year's draw history (`randomizr:history`). Locally that's a shared test playground, not family data: seed whatever a test needs, no restore required.
 - **Buildless** ([ADR 0004](docs/adr/0004-buildless.md)): the browser runs the committed files as-is. Write plain JS with JSDoc types and plain CSS. No TypeScript syntax, decorators, Tailwind or bundler-only imports. `npm run check` type-checks.
 - In Lit components, initialize reactive properties in the constructor, never as class fields. A class field shadows Lit's accessor and silently stops updates.
 - `lit`, `peerjs` and `lean-qr` are vendored into `vendor/`. After bumping one, run `npm run vendor` and commit `vendor/`.
