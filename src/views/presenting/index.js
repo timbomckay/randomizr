@@ -13,10 +13,19 @@ import {
   roundStats,
 } from "../../utils/index.js";
 import "../../components/the-clock.js";
+import { scramble } from "./scramble.js";
 
 /** @typedef {import("../../utils/storage.js").Person} Person */
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+/**
+ * How a draw is revealed: "scramble" (letters flicker through Christmas
+ * fonts and lock in from the middle) or "reel" (names scroll up to a stop).
+ * Trying the scramble out; whichever loses gets deleted.
+ * @type {"scramble" | "reel"}
+ */
+const REVEAL = "scramble";
 
 // The reel: a strip of full-screen names that scrolls up from the current
 // name and eases to a stop on the person drawn. Every name sits at a fixed
@@ -100,6 +109,7 @@ export class ThePresenting extends LitElement {
     history: { state: true },
     active: { state: true },
     reel: { state: true },
+    scrambling: { state: true },
     stat: { state: true },
   };
 
@@ -115,6 +125,10 @@ export class ThePresenting extends LitElement {
      * it's spinning, and where each sits on the strip (px from the start)
      */
     this.reel = null;
+    /** @type {{ winner: string } | null} the name being scrambled to, mid-reveal */
+    this.scrambling = null;
+    /** @type {{ cancel: () => void } | null} */
+    this.scrambler = null;
     /** index of the reel cell that holds the ending, if the reel ends on it */
     this.endingCell = -1;
     /** @type {(t: number) => void} applies the reel's focus at a point in the spin */
@@ -147,7 +161,7 @@ export class ThePresenting extends LitElement {
   }
 
   get revealing() {
-    return this.reel != null;
+    return this.reel != null || this.scrambling != null;
   }
 
   connectedCallback() {
@@ -188,6 +202,10 @@ export class ThePresenting extends LitElement {
   }
 
   titleTemplate() {
+    if (this.scrambling) {
+      const ending = this.scrambling.winner === ENDING && !this.active;
+      return html`<h1 class="scramble ${ending ? "ending" : ""}" aria-hidden="true"></h1>`;
+    }
     if (this.revealing) return this.reelTemplate();
 
     const person = this.identity;
@@ -314,6 +332,18 @@ export class ThePresenting extends LitElement {
     // still needs to look like a fresh draw.
     if (reducedMotion.matches || !winner) {
       this.landedFromReel = false;
+      return;
+    }
+
+    if (REVEAL === "scramble") {
+      this.landedFromReel = true;
+      this.scrambling = { winner };
+      await this.updateComplete;
+      const el = this.renderRoot.querySelector("h1.scramble");
+      if (!(el instanceof HTMLElement)) return;
+      const run = scramble(el, winner, names.length ? names : [winner]);
+      this.scrambler = run;
+      run.finished.then(() => run === this.scrambler && this._land());
       return;
     }
 
@@ -520,6 +550,10 @@ export class ThePresenting extends LitElement {
     this.spin.forEach((a) => a.cancel());
     this.spin = [];
     this.reel = null;
+    const run = this.scrambler;
+    this.scrambler = null;
+    run?.cancel();
+    this.scrambling = null;
   }
 
   /** @param {KeyboardEvent} e */
@@ -554,6 +588,11 @@ export class ThePresenting extends LitElement {
         font-weight: normal;
         font-size: 22.5vw;
         line-height: 0.75;
+      }
+
+      /* the letters change width as they flicker; keep the line centred */
+      h1.scramble {
+        white-space: pre-wrap;
       }
 
       h1.ending {
