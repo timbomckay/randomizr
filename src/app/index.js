@@ -180,9 +180,8 @@ export class TheApp extends LitElement {
         background-repeat: no-repeat;
       }
 
-      /* the list: the inside of a card, deep pine, lit from the middle */
       :host(:not([presenting])) {
-        background: radial-gradient(ellipse at 50% 40%, #1b5440 0%, #0f3d2e 55%, #0a2c21 100%);
+        background-image: url("assets/img/christmas/gifts-light.jpg");
       }
 
       :host([presenting]) {

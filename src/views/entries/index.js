@@ -19,96 +19,56 @@ export class TheEntries extends LitElement {
     return this.list.map((i) => parseInt(i.count) || 0).reduce((a, b) => a + b, 0);
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    this.resizer.observe(this);
-    // the script face changes every name's width once it loads
-    document.fonts.ready.then(() => this.fit());
-  }
-
-  disconnectedCallback() {
-    this.resizer.disconnect();
-    super.disconnectedCallback();
-  }
-
-  /** Re-fit the names whenever the screen changes size. */
-  resizer = new ResizeObserver(() => this.fit());
-
-  updated() {
-    this.fit();
-  }
-
-  /**
-   * Sizes the names to fill the space they have: as large as fits, so a
-   * small family reads from across the room and a big one still fits.
-   */
-  fit() {
-    const box = /** @type {HTMLElement | null} */ (this.renderRoot.querySelector(".names"));
-    if (!box) return;
-    let size = Math.min(innerHeight * 0.14, innerWidth * 0.09);
-    const smallest = 22;
-    box.style.setProperty("--name", `${size}px`);
-    while (box.scrollHeight > box.clientHeight && size > smallest) {
-      size = Math.max(smallest, size * 0.93);
-      box.style.setProperty("--name", `${size}px`);
-    }
-  }
-
   render() {
-    const people = this.list.length;
     return html`
-      <p class="summary">
-        ${people === 1 ? "1 person" : `${people} people`},
-        ${this.total === 1 ? "1 gift" : `${this.total} gifts`}
-      </p>
+      <header>
+        <h1>
+          <span class="total">${this.total}</span>
+          Gifts Randomizr
+        </h1>
+        <button class="button" type="button" @click="${this.start}">Start</button>
+      </header>
 
-      ${this.namesTemplate()}
-
-      <button class="start" type="button" @click="${this.start}">Start</button>
+      ${this.listTemplate()}
     `;
   }
 
   /**
-   * Everyone signs the card: kids first, since they open first, then the
-   * adults, each oldest first. One quiet line marks where the adults start.
+   * One list, adults then kids, each oldest first. Kids carry a tag rather
+   * than a heading of their own, which would cost a row on a crowded screen.
    */
-  namesTemplate() {
+  listTemplate() {
     const { kidsAge } = getSettings();
     const people = byBirth(this.list);
     const kids = people.filter((p) => isKid(p, kidsAge));
     const adults = people.filter((p) => !isKid(p, kidsAge));
-    const split = kids.length > 0 && adults.length > 0;
     return html`
-      <div class="names">
-        <ul>
-          ${repeat(split ? kids : people, (p) => p.uid, (p) => this.nameTemplate(p))}
-        </ul>
-        ${split
-          ? html`<p class="turn">Kids ${kidsAge} and under open first, then everyone else</p>
-              <ul>
-                ${repeat(adults, (p) => p.uid, (p) => this.nameTemplate(p))}
-              </ul>`
-          : ""}
-      </div>
+      <ul>
+        ${repeat(
+          [...adults, ...kids],
+          (item) => item.uid,
+          (item) =>
+            html`<li>
+              <input
+                class="qty"
+                type="number"
+                name="quantity"
+                min="0"
+                max="99"
+                placeholder="1"
+                aria-label="Gift count for ${item.name}"
+                .value="${item.count}"
+                @input=${(/** @type {InputEvent} */ e) =>
+                  this.handleInput(item.uid, /** @type {HTMLInputElement} */ (e.target).value)}
+              />
+              <span class="name">${item.name}</span>
+              ${kids.includes(item)
+                ? html`<span class="kid" title="${kidsAge} and under: draws first">kid</span>`
+                : ""}
+            </li>`,
+        )}
+      </ul>
     `;
-  }
-
-  /** @param {Person} person */
-  nameTemplate(person) {
-    return html`<li>
-      <span class="name">${person.name}</span>
-      <input
-        class="count"
-        type="number"
-        min="0"
-        max="99"
-        placeholder="1"
-        aria-label="Gift count for ${person.name}"
-        .value="${person.count}"
-        @input=${(/** @type {InputEvent} */ e) =>
-          this.handleInput(person.uid, /** @type {HTMLInputElement} */ (e.target).value)}
-      />
-    </li>`;
   }
 
   start() {
@@ -140,115 +100,116 @@ export class TheEntries extends LitElement {
   static styles = [
     base,
     css`
+      /* a frosted panel over the artwork, so a long list never lands on it */
       :host {
-        --pine: #0f3d2e;
-        --snow: #f7faf8;
-        --gold: #e9b949;
-        --holly: #d92b3a;
-        --frost: #a9cbbe;
-
         display: grid;
-        grid-template-rows: auto minmax(0, 1fr) auto;
-        justify-items: center;
-        gap: 1.5rem;
-        width: calc(100vw - 2rem);
-        height: calc(100vh - 2rem);
-        padding: 1.5rem 2rem 2rem;
-        color: var(--snow);
-        text-align: center;
+        grid-template-rows: auto minmax(0, 1fr);
+        gap: 1.25rem;
+        width: min(60rem, calc(100vw - 2rem));
+        max-height: calc(100vh - 2rem);
+        padding: 1.25rem 1.5rem 1.5rem;
+        border-radius: 1rem;
+        background: rgb(255 255 255 / 0.82);
+        backdrop-filter: blur(8px);
+        box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.15);
       }
 
-      .summary {
-        font-size: clamp(1rem, 2.2vh, 1.75rem);
-        color: var(--frost);
+      /* on a phone, clear the ⋮ in the corner */
+      @media (max-width: 40rem) {
+        :host {
+          margin-top: 2.5rem;
+          max-height: calc(100vh - 4.5rem);
+        }
       }
 
-      /* the names take every bit of room between the summary and Start;
-         fit() picks the largest size that still fits */
-      .names {
-        --name: 4rem;
+      header {
         display: flex;
-        flex-direction: column;
-        justify-content: center;
-        gap: calc(var(--name) * 0.35);
-        width: min(100%, 92vw);
-        overflow: hidden;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
       }
 
+      h1 {
+        font-size: 1.5rem;
+        line-height: 2rem;
+        font-weight: 800;
+        letter-spacing: var(--tracking-tight);
+      }
+
+      @media (min-width: 48rem) {
+        h1 {
+          font-size: 1.875rem;
+          line-height: 2.25rem;
+        }
+      }
+
+      .total {
+        display: inline-block;
+        padding: 0.25rem 0.625rem 0.375rem;
+        border-radius: var(--radius);
+        color: white;
+        background: var(--red-600);
+        transform: translateY(0.125rem) rotate(-6deg) scale(0.9);
+      }
+
+      /* as many columns as fit; scrolls inside the panel if it still overflows */
       ul {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: center;
-        gap: calc(var(--name) * 0.1) calc(var(--name) * 0.55);
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+        gap: 0.375rem 1.5rem;
+        overflow: auto;
+        font-weight: 700;
       }
 
       li {
         display: flex;
-        align-items: flex-start;
-        gap: calc(var(--name) * 0.04);
+        align-items: center;
+        gap: 0.5rem;
+        min-width: 0;
+        padding: 0.125rem 0;
+      }
+
+      .qty {
+        width: 1.75rem;
+        text-align: right;
+        font-size: 0.75rem;
+        line-height: 1rem;
+        color: var(--slate-500);
+        outline: none;
+      }
+
+      .qty:focus-visible {
+        color: var(--red-600);
       }
 
       .name {
-        font-family: "The Perfect Christmas";
-        font-size: var(--name);
-        line-height: 1.05;
+        overflow: hidden;
+        text-overflow: ellipsis;
         white-space: nowrap;
       }
 
-      /* the count rides at the name's shoulder, like a tag on a present */
-      .count {
-        width: 1.6em;
-        margin-top: calc(var(--name) * 0.12);
-        padding: 0 0.1em;
-        border-radius: 0.25em;
-        font-size: max(0.875rem, calc(var(--name) * 0.26));
-        font-weight: 700;
-        font-variant-numeric: tabular-nums;
-        text-align: center;
-        color: var(--gold);
-        outline: none;
-        appearance: textfield;
-        -moz-appearance: textfield;
-      }
-
-      .count::-webkit-inner-spin-button,
-      .count::-webkit-outer-spin-button {
-        -webkit-appearance: none;
-        margin: 0;
-      }
-
-      .count:hover {
-        background: rgb(233 185 73 / 0.12);
-      }
-
-      .count:focus-visible {
-        color: var(--pine);
-        background: var(--gold);
-      }
-
-      .turn {
-        font-size: max(0.875rem, calc(var(--name) * 0.22));
-        font-style: italic;
-        color: var(--frost);
-      }
-
-      .start {
-        padding: 0.55em 2.5em;
+      .kid {
+        flex: none;
+        padding: 0 0.375rem;
         border-radius: 9999px;
-        font-size: clamp(1.125rem, 2.6vh, 2rem);
-        font-weight: 800;
+        font-size: 0.625rem;
+        line-height: 1rem;
         color: white;
-        background: var(--holly);
-        box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.3);
+        background: var(--green-700);
       }
 
-      .start:hover {
-        background: #b81f2d;
+      .button {
+        flex: none;
+        padding: 0.5rem 1.5rem;
+        border-radius: var(--radius);
+        font-weight: 700;
+        letter-spacing: var(--tracking-tight);
+        color: white;
+        background: var(--red-600);
       }
 
-      .start:focus-visible {
-        outline: 3px solid var(--gold);
-        outline-offset: 3px;
+      .button:hover {
+        background: var(--red-800);
       }
     `,
   ];

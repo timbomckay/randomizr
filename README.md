@@ -24,7 +24,7 @@ There is no test suite and no lint step.
 
 The app has two screens, toggled by the `presenting` property on `<the-app>`:
 
-**Entries** — the inside of a card, signed by the family: every name in the reel's script, sized to fill the screen however many there are, kids first (they open first), each with their gift count beside it to edit. Start sits at the bottom.
+**Entries** — everyone's gift counts on one panel, adjustable inline, adults then kids (tagged), oldest first. The badge in the heading shows the running total; Start sits beside it.
 
 **Presenting** — full-screen draw mode.
 
