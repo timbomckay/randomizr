@@ -122,10 +122,15 @@ export class ThePresenting extends LitElement {
     /** draws so far, skips included: keys each name's entrance */
     this.draws = 0;
     this.total = 0;
+    /** @type {Person | undefined} the person on screen, if removed mid-game */
+    this.gone = undefined;
   }
 
   get identity() {
-    return this.list.find((i) => i.uid === this.active);
+    return (
+      this.list.find((i) => i.uid === this.active) ??
+      (this.gone?.uid === this.active ? this.gone : undefined)
+    );
   }
 
   get revealing() {
@@ -414,7 +419,7 @@ export class ThePresenting extends LitElement {
    * that's left), and the next person is drawn.
    */
   skip() {
-    const person = this.identity;
+    const person = this.list.find((p) => p.uid === this.active);
     if (!person) return;
     this._land();
 
@@ -423,24 +428,45 @@ export class ThePresenting extends LitElement {
     logSkip();
     this.history = this.history.slice(0, -1);
 
+    // all their turns, the returned one included, go back in after the next
+    // draw, so skipping someone doesn't bring them straight back up
+    const turns = this.order.filter((uid) => uid === person.uid).length + 1;
+    this.order = this.order.filter((uid) => uid !== person.uid);
+
     const { kidsAge } = getSettings();
     const kid = isKid(person, kidsAge);
-    let groupEnd = 0;
-    this.order.forEach((uid, i) => {
-      const other = this.list.find((p) => p.uid === uid);
-      if (other && isKid(other, kidsAge) === kid) groupEnd = i + 1;
-    });
-    const hi = Math.max(Math.min(1, this.order.length), groupEnd);
-    const lo = Math.min(2, hi);
-    const spots = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
-    // where possible, not right beside another of their own turns
-    const apart = spots.filter(
-      (i) => this.order[i - 1] !== person.uid && this.order[i] !== person.uid,
-    );
-    const pool = apart.length ? apart : spots;
-    this.order.splice(pool[Math.floor(Math.random() * pool.length)], 0, person.uid);
+    for (let t = 0; t < turns; t++) {
+      let groupEnd = 0;
+      this.order.forEach((uid, i) => {
+        const other = this.list.find((p) => p.uid === uid);
+        if (other && isKid(other, kidsAge) === kid) groupEnd = i + 1;
+      });
+      const hi = Math.max(Math.min(1, this.order.length), groupEnd);
+      const lo = Math.min(2, hi);
+      const spots = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+      // where possible, not right beside another of their own turns
+      const apart = spots.filter(
+        (i) => this.order[i - 1] !== person.uid && this.order[i] !== person.uid,
+      );
+      const pool = apart.length ? apart : spots;
+      this.order.splice(pool[Math.floor(Math.random() * pool.length)], 0, person.uid);
+    }
 
     this._draw();
+  }
+
+  /**
+   * Counts or people changed mid-game (from the menu or a phone): re-read
+   * them, and re-deal what's left of the draw order from the new counts. The
+   * person on screen stays on screen, even if they were just removed.
+   */
+  recount() {
+    const shown = this.identity;
+    this.list = getStorage();
+    this.gone = shown && !this.list.some((p) => p.uid === shown.uid) ? shown : undefined;
+    this.order = [...stackGenerator(this.active)];
+    this.total = this.history.length + this.order.length;
+    this._announce();
   }
 
   /** Tells the app who's up, so the menu can offer to skip them. */

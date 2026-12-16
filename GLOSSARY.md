@@ -77,8 +77,12 @@ The device showing the presenting screen to the room, usually a TV or a laptop c
 _Avoid_: Host, screen, TV app
 
 **Remote**:
-A phone paired with the display that triggers draws.
+A phone paired with the display by its room code. It draws, skips, starts and stops presenting, and changes gift counts mid-game. Any number can be paired at once.
 _Avoid_: Controller, clicker
+
+**Room code**:
+The four letters a display shows for pairing remotes, also inside its QR code. It stays the same until a new one is made, so paired phones reconnect on their own.
+_Avoid_: PIN, pairing code, session ID
 
 ## Events (planned)
 

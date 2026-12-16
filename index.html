@@ -10,7 +10,7 @@
     />
     <link rel="preload" href="assets/img/christmas/gifts-light.jpg" as="image" />
     <link rel="stylesheet" href="src/index.css" />
-    <!-- Lit is vendored, not fetched from a CDN: see scripts/vendor.js -->
+    <!-- dependencies are vendored, not fetched from a CDN: see scripts/vendor.js -->
     <script type="importmap">
       {
         "imports": {
@@ -20,7 +20,8 @@
           "lit-html/": "./vendor/lit-html/",
           "lit-element/": "./vendor/lit-element/",
           "@lit/reactive-element": "./vendor/@lit/reactive-element/reactive-element.js",
-          "@lit/reactive-element/": "./vendor/@lit/reactive-element/"
+          "@lit/reactive-element/": "./vendor/@lit/reactive-element/",
+          "lean-qr": "./vendor/lean-qr/index.js"
         }
       }
     </script>

@@ -122,9 +122,10 @@ function orderBowl(entries, before) {
 
 /**
  * @param {import("./storage.js").Person[]} people
+ * @param {string} [last] uid drawn just before, kept off the first spot when possible
  * @returns {string[]} uids in draw order
  */
-export function drawOrder(people) {
+export function drawOrder(people, last) {
   const players = people
     .map((p) => ({ uid: p.uid, count: Math.max(0, parseInt(p.count) || 0) }))
     .filter((p) => p.count > 0);
@@ -149,7 +150,7 @@ export function drawOrder(people) {
   /** @type {string[]} */
   const order = [];
   for (const entries of contents) {
-    order.push(...orderBowl(entries, order.at(-1)));
+    order.push(...orderBowl(entries, order.at(-1) ?? last));
   }
 
   return order;
@@ -159,10 +160,12 @@ export function drawOrder(people) {
  * Yields person uids in draw order, from the gift counts saved right now.
  * Kids draw all their gifts, then the adults;
  * each group is dealt into its own bowls.
+ * @param {string} [last] uid drawn just before, for a re-deal mid-game
  * @returns {Generator<string, void>}
  */
-export function* stackGenerator() {
+export function* stackGenerator(last) {
   for (const group of groupsOf(getStorage(), getSettings().kidsAge)) {
-    yield* drawOrder(group);
+    yield* drawOrder(group, last);
+    last = undefined;
   }
 }

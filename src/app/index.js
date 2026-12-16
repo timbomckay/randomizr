@@ -4,6 +4,15 @@ import { TheEntries } from "../views/entries/index.js";
 import { ThePresenting } from "../views/presenting/index.js";
 import "../components/snow-effect.js";
 import "../components/the-menu.js";
+import { RemoteHost } from "../remote/host.js";
+import {
+  getStorage,
+  updateStorage,
+  getSettings,
+  isKid,
+  byBirth,
+  ChangeEvent,
+} from "../utils/index.js";
 
 export class TheApp extends LitElement {
   static properties = {
@@ -17,7 +26,83 @@ export class TheApp extends LitElement {
     this.presenting = false;
     /** @type {string | undefined} name of the person just drawn, while presenting */
     this.current = undefined;
+    /** the phone remote's room, opened on load once it's been set up */
+    this.remote = new RemoteHost();
+    this.remote.addEventListener("command", this.command);
+    const { remoteCode } = getSettings();
+    if (remoteCode) this.remote.start(remoteCode);
+    this.sending = false;
   }
+
+  connectedCallback() {
+    super.connectedCallback();
+    window.addEventListener(ChangeEvent, this.sendState);
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener(ChangeEvent, this.sendState);
+    super.disconnectedCallback();
+  }
+
+  updated() {
+    this.sendState();
+  }
+
+  get presentingView() {
+    const view = this.renderRoot.querySelector("the-presenting");
+    return view instanceof ThePresenting ? view : undefined;
+  }
+
+  /** Sends the phones the current state, once per burst of changes. */
+  sendState = () => {
+    if (this.sending) return;
+    this.sending = true;
+    queueMicrotask(() => {
+      this.sending = false;
+      const people = getStorage();
+      const { kidsAge } = getSettings();
+      const view = this.presentingView;
+      this.remote.send({
+        type: "state",
+        presenting: this.presenting,
+        current: this.presenting ? this.current : undefined,
+        drawn: view?.history.length ?? 0,
+        total: view?.total ?? people.reduce((sum, p) => sum + (parseInt(p.count) || 0), 0),
+        people: byBirth(people).map((p) => ({
+          uid: p.uid,
+          name: p.name,
+          count: p.count,
+          kid: isKid(p, kidsAge),
+        })),
+      });
+    });
+  };
+
+  /** A command from a phone. @param {Event} e */
+  command = (e) => {
+    const command = /** @type {CustomEvent<import("../remote/peer.js").Command>} */ (e).detail;
+    const view = this.presentingView;
+    switch (command.type) {
+      case "draw":
+        view?._advance();
+        break;
+      case "skip":
+        view?.skip();
+        break;
+      case "present":
+        if (!this.presenting) this.toggle();
+        break;
+      case "back":
+        if (this.presenting) this.toggle();
+        break;
+      case "count": {
+        const count = String(Math.min(99, Math.max(0, parseInt(command.count) || 0)));
+        updateStorage(getStorage().map((p) => (p.uid === command.uid ? { ...p, count } : p)));
+        this.reloadEntries();
+        break;
+      }
+    }
+  };
 
   controlsTemplate() {
     return html`
@@ -25,6 +110,7 @@ export class TheApp extends LitElement {
         <the-menu
           ?presenting=${this.presenting}
           .current=${this.presenting ? this.current : undefined}
+          .remote=${this.remote}
           @back=${this.toggle}
           @skip=${this.skip}
           @change=${this.reloadEntries}
@@ -50,10 +136,11 @@ export class TheApp extends LitElement {
     `;
   }
 
-  /** the menu changed the people, so the list re-reads them */
+  /** the people changed: the list re-reads them, or the draw re-deals */
   reloadEntries() {
-    const entries = this.renderRoot.querySelector("the-entries");
-    if (entries instanceof TheEntries) entries.reload();
+    const view = this.renderRoot.querySelector("the-entries, the-presenting");
+    if (view instanceof TheEntries) view.reload();
+    if (view instanceof ThePresenting) view.recount();
   }
 
   skip() {

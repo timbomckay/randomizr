@@ -1,4 +1,6 @@
-import { LitElement, html, css, nothing } from "lit";
+import { LitElement, html, svg, css, nothing } from "lit";
+import { generate } from "lean-qr";
+import { newRoomCode } from "../remote/peer.js";
 import { base } from "../styles/base.js";
 import {
   getStorage,
@@ -25,6 +27,8 @@ const ICONS = {
   history:
     "M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z",
   skip: "M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z",
+  phone:
+    "M17 1.01 7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z",
   back: "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z",
   close:
     "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
@@ -35,23 +39,52 @@ const TITLES = {
   people: "People",
   kids: "Kids first",
   history: `Draw history ${new Date().getFullYear()}`,
+  remote: "Phone remote",
 };
+
+/** @type {Record<import("../remote/host.js").Status, string>} */
+const REMOTE_STATUS = {
+  off: "Off",
+  connecting: "Connecting…",
+  ready: "Ready",
+  offline: "Can't reach the connection service. Retrying; the draw works without it.",
+};
+
+/**
+ * A QR code as an SVG, one square per dark module.
+ * @param {string} text
+ */
+function qrCode(text) {
+  const code = generate(text);
+  let d = "";
+  for (let y = 0; y < code.size; y++) {
+    for (let x = 0; x < code.size; x++) if (code.get(x, y)) d += `M${x} ${y}h1v1h-1z`;
+  }
+  const pad = 2;
+  return svg`<svg class="qr" viewBox="${-pad} ${-pad} ${code.size + 2 * pad} ${code.size + 2 * pad}"
+    role="img" aria-label="QR code for the remote link" shape-rendering="crispEdges">
+    <rect x=${-pad} y=${-pad} width=${code.size + 2 * pad} height=${code.size + 2 * pad} fill="white" />
+    <path d=${d} />
+  </svg>`;
+}
 
 /** @param {string} d */
 const icon = (d) => html`<svg aria-hidden="true" viewBox="0 0 24 24"><path d=${d} /></svg>`;
 
 /**
  * The ⋮ button in the top-right corner, its dropdown, and the dialogs the
- * dropdown opens. While presenting it offers only full screen and the way
- * back to the list; changing gifts or people mid-game would break the draw.
+ * dropdown opens. While presenting it leaves out resetting gifts and the
+ * kids' age; people and their counts can change, and the draw re-deals.
  *
- * Fires `change` after it changes the people, so the list can reload, and
- * `back` for "Back to the list".
+ * Fires `change` after it changes the people, so the list or the draw can
+ * reload, `skip` to skip the person just drawn, and `back` for "Back to the
+ * list".
  */
 export class TheMenu extends LitElement {
   static properties = {
     presenting: { type: Boolean },
     current: { attribute: false },
+    remote: { attribute: false },
     fullscreen: { state: true },
     expanded: { state: true },
     view: { state: true },
@@ -68,12 +101,14 @@ export class TheMenu extends LitElement {
     this.presenting = false;
     /** @type {string | undefined} who was just drawn, while presenting */
     this.current = undefined;
+    /** @type {import("../remote/host.js").RemoteHost | undefined} */
+    this.remote = undefined;
     /** @type {import("../utils/storage.js").Draw[]} this year's draws, re-read when shown */
     this.history = [];
     this.fullscreen = document.fullscreenElement != null;
     /** whether the dropdown is open */
     this.expanded = false;
-    /** @type {"gifts" | "people" | "kids" | "history"} which dialog is showing */
+    /** @type {"gifts" | "people" | "kids" | "history" | "remote"} which dialog is showing */
     this.view = "gifts";
     /** the default count: given to everyone at once, and to new people */
     this.count = getSettings().defaultCount;
@@ -136,10 +171,15 @@ export class TheMenu extends LitElement {
             : html`
                 <button class="item" @click=${() => this.show("gifts")}>
                   ${icon(ICONS.gifts)} Reset gifts
-                </button>
-                <button class="item" @click=${() => this.show("people")}>
-                  ${icon(ICONS.people)} People
-                </button>
+                </button>`
+        }
+        <button class="item" @click=${() => this.show("people")}>
+          ${icon(ICONS.people)} People
+        </button>
+        ${
+          this.presenting
+            ? nothing
+            : html`
                 <button class="item" @click=${() => this.show("kids")}>
                   ${icon(ICONS.kids)} Kids first
                   <span class="hint">${this.kidsAge > 0 ? `${this.kidsAge} and under` : "Off"}</span>
@@ -156,6 +196,9 @@ export class TheMenu extends LitElement {
         }
         <button class="item" @click=${() => this.show("history")}>
           ${icon(ICONS.history)} Draw history
+        </button>
+        <button class="item" @click=${() => this.show("remote")}>
+          ${icon(ICONS.phone)} Phone remote
         </button>
         <hr />
         <button class="item" @click=${this.toggleFullscreen}>
@@ -188,7 +231,9 @@ export class TheMenu extends LitElement {
               ? this.kidsTemplate()
               : this.view === "history"
                 ? this.historyTemplate()
-                : this.peopleTemplate()
+                : this.view === "remote"
+                  ? this.remoteTemplate()
+                  : this.peopleTemplate()
         }
       </dialog>
     `;
@@ -214,6 +259,53 @@ export class TheMenu extends LitElement {
       </form>
     `;
   }
+
+  remoteTemplate() {
+    const code = getSettings().remoteCode;
+    if (!code || !this.remote) return nothing;
+    const url = new URL(`remote.html?room=${code}`, location.href).href;
+    const phones = this.remote.phones.size;
+    return html`
+      <div class="pairing">
+        ${qrCode(url)}
+        <div>
+          <p>Scan with a phone's camera, or open the link and type the code.</p>
+          <p class="code" aria-label="Room code ${code.split("").join(" ")}">${code}</p>
+          <p class="link">${url.replace(/^https?:\/\//, "").replace(/\?.*$/, "")}</p>
+          <p class="status">
+            ${REMOTE_STATUS[this.remote.status]}
+            ${this.remote.status === "ready"
+              ? phones
+                ? ` · ${phones} ${phones === 1 ? "phone" : "phones"} connected`
+                : " · no phones yet"
+              : ""}
+          </p>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="text-button" @click=${this.newCode}>New code</button>
+      </div>
+    `;
+  }
+
+  /** A new room code: phones paired with the old one have to scan again. */
+  newCode() {
+    const remoteCode = newRoomCode();
+    updateSettings({ remoteCode });
+    this.remote?.start(remoteCode);
+    this.requestUpdate();
+  }
+
+  /** @param {Map<string, unknown>} changed */
+  willUpdate(changed) {
+    if (changed.has("remote")) {
+      const old = /** @type {EventTarget | undefined} */ (changed.get("remote"));
+      old?.removeEventListener("status", this.remoteChanged);
+      this.remote?.addEventListener("status", this.remoteChanged);
+    }
+  }
+
+  remoteChanged = () => this.requestUpdate();
 
   historyTemplate() {
     const names = new Map(getStorage().map((p) => [p.uid, p.name]));
@@ -286,6 +378,16 @@ export class TheMenu extends LitElement {
         ${this.people.map(
           (person) =>
             html`<li>
+              <input
+                type="number"
+                class="count"
+                min="0"
+                max="99"
+                aria-label="Gift count for ${person.name}"
+                .value=${person.count}
+                @change=${(/** @type {Event} */ e) =>
+                  this.setCount(person, /** @type {HTMLInputElement} */ (e.target).value)}
+              />
               <span class="who">
                 ${person.name} ${isKid(person, this.kidsAge) ? html`<span class="kid">kid</span>` : nothing}
               </span>
@@ -335,13 +437,15 @@ export class TheMenu extends LitElement {
     this.expanded = e.newState === "open";
   }
 
-  /** @param {"gifts" | "people" | "kids" | "history"} view */
+  /** @param {"gifts" | "people" | "kids" | "history" | "remote"} view */
   async show(view) {
     this.dropdown.hidePopover();
     this.view = view;
     this.added = "";
     this.people = byBirth(getStorage());
     this.history = getHistory();
+    // the first time the remote is opened, it gets its room
+    if (view === "remote" && !getSettings().remoteCode) this.newCode();
     await this.updateComplete;
     this.dialog.showModal();
     // the latest draws are at the bottom
@@ -376,6 +480,19 @@ export class TheMenu extends LitElement {
   back() {
     this.dropdown.hidePopover();
     this.dispatchEvent(new CustomEvent("back"));
+  }
+
+  /**
+   * @param {Person} person
+   * @param {string} value
+   */
+  setCount(person, value) {
+    const count = String(Math.min(99, Math.max(0, parseInt(value) || 0)));
+    /** @param {Person} p */
+    const set = (p) => (p.uid === person.uid ? { ...p, count } : p);
+    updateStorage(getStorage().map(set));
+    this.people = this.people.map(set);
+    this.changed();
   }
 
   toggleFullscreen() {
@@ -709,7 +826,7 @@ export class TheMenu extends LitElement {
         display: flex;
         align-items: center;
         gap: 0.5rem;
-        padding: 0.25rem 0.25rem 0.25rem 0.75rem;
+        padding: 0.25rem;
         border-radius: 0.5rem;
         font-size: 0.875rem;
         font-weight: 700;
@@ -737,14 +854,22 @@ export class TheMenu extends LitElement {
         color: var(--slate-700);
       }
 
-      li .birthday {
+      li .birthday,
+      li .count {
         border-color: transparent;
       }
 
+      li .count {
+        width: 2.25rem;
+        font-size: 0.875rem;
+      }
+
+      li .count:hover,
       li .birthday:hover {
         border-color: var(--slate-300);
       }
 
+      li .count:focus-visible,
       li .birthday:focus-visible {
         border-color: var(--red-600);
       }
@@ -803,6 +928,37 @@ export class TheMenu extends LitElement {
         display: flex;
         justify-content: flex-end;
         margin-top: 0.75rem;
+      }
+
+      .pairing {
+        display: flex;
+        gap: 1.25rem;
+        align-items: center;
+      }
+
+      .qr {
+        flex: none;
+        width: 10rem;
+        height: 10rem;
+        border-radius: 0.5rem;
+        fill: var(--slate-900);
+      }
+
+      .code {
+        margin-top: 0.5rem;
+        font-size: 2rem;
+        font-weight: 800;
+        letter-spacing: 0.2em;
+        color: var(--slate-900);
+      }
+
+      .link {
+        word-break: break-all;
+      }
+
+      .status {
+        font-weight: 600;
+        color: var(--green-700);
       }
 
       .text-button {

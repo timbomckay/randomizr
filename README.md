@@ -16,7 +16,7 @@ npm install && npm run dev
 | --- | --- |
 | `npm run dev` | Zero-dependency static server on [localhost:5173](http://localhost:5173/). Refresh to see changes. |
 | `npm run check` | Type-check the JS (JSDoc types) with `tsc`. Nothing is emitted. |
-| `npm run vendor` | Copy Lit from `node_modules` into `vendor/`. Run after bumping `lit`. |
+| `npm run vendor` | Copy Lit, PeerJS and lean-qr from `node_modules` into `vendor/`. Run after bumping any of them. |
 
 There is no test suite and no lint step.
 
@@ -24,19 +24,22 @@ There is no test suite and no lint step.
 
 The app has two screens, toggled by the `presenting` property on `<the-app>`:
 
-**Entries** — add a name with a gift count, adjust counts inline, remove people. The badge in the heading shows the running total.
+**Entries** — everyone's gift counts, adjustable inline, split into adults and kids. The badge in the heading shows the running total.
 
 **Presenting** — full-screen draw mode.
 
 | Input | Action |
 | --- | --- |
-| Click, `Space`, `→`, `Enter`, `Tab` | Draw the next name |
+| Click, `Space`, `→`, `Enter` | Draw the next name |
 | `Esc` | Back to the entry list |
-| Fullscreen button | Toggle browser fullscreen |
+
+The **⋮ menu** in the corner holds everything else: reset gifts, people (add, remove, counts, birthdays; also while presenting, which re-deals the rest of the draw), kids first, draw history, skip, full screen and the phone remote.
+
+**Phone remote** — `remote.html` on a phone, paired with the display by a QR code or a four-letter room code. It draws, skips, starts and stops presenting, and changes anyone's gift count mid-game. The two connect over WebRTC through PeerJS's public signaling service ([ADR 0003](docs/adr/0003-webrtc-phone-remote.md)); the display works the same without it.
 
 Each draw decrements that person's gift count and **writes straight back to `localStorage`**, so a session is persistent and picks up where it left off. Once everyone reaches zero the screen settles on "Merry Christmas".
 
-> Testing tip: draws are destructive. To reset, bump the counts back up on the entry screen, or clear the `randomizr` key in `localStorage`.
+> Testing tip: draws are destructive. They lower counts in the `randomizr` key and add to the draw history in `randomizr:history`. Use Reset gifts and Draw history › Clear this year, or back up and restore both keys.
 
 ### The draw order
 
@@ -63,7 +66,7 @@ The browser loads the source directly as native ES modules. See [ADR 0004](docs/
 
 ### Lit without a bundler
 
-Lit is **vendored**: `npm run vendor` copies its production modules into `vendor/`, which is committed, and an import map in [`index.html`](index.html) points the bare `lit` imports there. The app never depends on a CDN.
+Dependencies are **vendored**: `npm run vendor` copies their browser builds into `vendor/`, which is committed, and import maps in [`index.html`](index.html) and [`remote.html`](remote.html) point the bare imports there. The app never depends on a CDN. PeerJS ships as a classic script that sets `window.Peer`, so it's loaded with a `<script>` tag when the remote starts. Vendored modules are saved as `.js`, not `.mjs`, so every server sends them with a JavaScript MIME type.
 
 Components use `static properties` and `customElements.define()` in place of decorators. Initialize reactive properties **in the constructor**: a class field would shadow Lit's generated accessor and the property would stop triggering updates.
 
@@ -74,21 +77,24 @@ Page styles don't reach into shadow roots, so every component adopts [`src/style
 ## Layout
 
 ```
-index.html        import map + entry point
+index.html        the display: import map + entry point
+remote.html       the phone remote's page
 src/
-  app/            <the-app>: root shell, view switching, fullscreen
+  app/            <the-app>: root shell, view switching, remote commands
   views/
     entries/      <the-entries>: the name/count list
     presenting/   <the-presenting>: the draw screen
-  components/     <the-clock>, <snow-effect>
+  components/     <the-menu>, <the-clock>, <snow-effect>
+  remote/         <the-remote> (phone), RemoteHost (display), shared protocol
   styles/base.js  shared reset for shadow roots
   utils/
     stack.js      draw-order generator
+    groups.js     kids and adults, ages from birthdays
     shuffle.js    Fisher-Yates
-    storage.js    localStorage read/write
+    storage.js    localStorage: people, settings, draw history
   index.css       page styles and colour tokens
 assets/           fonts and images
-vendor/           Lit, copied from node_modules (committed)
+vendor/           Lit, PeerJS, lean-qr, copied from node_modules (committed)
 scripts/          dev server and vendoring
 ```
 
