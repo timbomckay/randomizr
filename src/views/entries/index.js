@@ -21,44 +21,31 @@ export class TheEntries extends LitElement {
 
   render() {
     return html`
-      <h1>
-        <span class="total">${this.total}</span>
-        Gifts Randomizr
-      </h1>
-
-      ${this.groupsTemplate()}
-
-      <div class="actions">
+      <header>
+        <h1>
+          <span class="total">${this.total}</span>
+          Gifts Randomizr
+        </h1>
         <button class="button" type="button" @click="${this.start}">Start</button>
-      </div>
+      </header>
+
+      ${this.listTemplate()}
     `;
   }
 
-  /** Kids and adults under their own headings, each oldest first. */
-  groupsTemplate() {
-    const people = byBirth(this.list);
+  /**
+   * One list, adults then kids, each oldest first. Kids carry a tag rather
+   * than a heading of their own, which would cost a row on a crowded screen.
+   */
+  listTemplate() {
     const { kidsAge } = getSettings();
+    const people = byBirth(this.list);
     const kids = people.filter((p) => isKid(p, kidsAge));
     const adults = people.filter((p) => !isKid(p, kidsAge));
-    if (!kids.length || !adults.length) return this.listTemplate(people);
-    return html`
-      <section>
-        <h2>Adults</h2>
-        ${this.listTemplate(adults)}
-      </section>
-      <section>
-        <h2>Kids <span class="age">${kidsAge} and under</span></h2>
-        ${this.listTemplate(kids)}
-      </section>
-    `;
-  }
-
-  /** @param {Person[]} people */
-  listTemplate(people) {
     return html`
       <ul>
         ${repeat(
-          people,
+          [...adults, ...kids],
           (item) => item.uid,
           (item) =>
             html`<li>
@@ -75,6 +62,9 @@ export class TheEntries extends LitElement {
                   this.handleInput(item.uid, /** @type {HTMLInputElement} */ (e.target).value)}
               />
               <span class="name">${item.name}</span>
+              ${kids.includes(item)
+                ? html`<span class="kid" title="${kidsAge} and under: draws first">kid</span>`
+                : ""}
             </li>`,
         )}
       </ul>
@@ -110,51 +100,47 @@ export class TheEntries extends LitElement {
   static styles = [
     base,
     css`
+      /* a frosted panel over the artwork, so a long list never lands on it */
       :host {
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr);
+        gap: 1.25rem;
+        width: min(60rem, calc(100vw - 2rem));
+        max-height: calc(100vh - 2rem);
+        padding: 1.25rem 1.5rem 1.5rem;
+        border-radius: 1rem;
+        background: rgb(255 255 255 / 0.82);
+        backdrop-filter: blur(8px);
+        box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.15);
+      }
+
+      /* on a phone, clear the ⋮ in the corner */
+      @media (max-width: 40rem) {
+        :host {
+          margin-top: 2.5rem;
+          max-height: calc(100vh - 4.5rem);
+        }
+      }
+
+      header {
         display: flex;
-        flex-direction: column;
-        gap: 2.5rem;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
       }
 
       h1 {
-        text-align: center;
         font-size: 1.5rem;
         line-height: 2rem;
         font-weight: 800;
         letter-spacing: var(--tracking-tight);
       }
 
-      @media (min-width: 40rem) {
+      @media (min-width: 48rem) {
         h1 {
           font-size: 1.875rem;
           line-height: 2.25rem;
         }
-      }
-
-      @media (min-width: 48rem) {
-        h1 {
-          font-size: 2.25rem;
-          line-height: 2.5rem;
-        }
-      }
-
-      section {
-        display: grid;
-        gap: 1rem;
-      }
-
-      h2 {
-        font-size: 0.875rem;
-        font-weight: 800;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-        color: var(--slate-500);
-      }
-
-      .age {
-        font-weight: 600;
-        text-transform: none;
-        letter-spacing: normal;
       }
 
       .total {
@@ -166,49 +152,55 @@ export class TheEntries extends LitElement {
         transform: translateY(0.125rem) rotate(-6deg) scale(0.9);
       }
 
+      /* as many columns as fit; scrolls inside the panel if it still overflows */
       ul {
         display: grid;
-        gap: 1rem;
+        grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+        gap: 0.375rem 1.5rem;
         overflow: auto;
         font-weight: 700;
-      }
-
-      @media (min-width: 40rem) {
-        ul {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-      }
-
-      @media (min-width: 48rem) {
-        ul {
-          grid-template-columns: repeat(3, minmax(0, 1fr));
-        }
       }
 
       li {
         display: flex;
         align-items: center;
+        gap: 0.5rem;
+        min-width: 0;
+        padding: 0.125rem 0;
       }
 
       .qty {
+        width: 1.75rem;
         text-align: right;
         font-size: 0.75rem;
         line-height: 1rem;
+        color: var(--slate-500);
         outline: none;
       }
 
-      .name {
-        flex: 1;
-        margin: 0 0.5rem;
+      .qty:focus-visible {
+        color: var(--red-600);
       }
 
-      .actions {
-        text-align: center;
+      .name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .kid {
+        flex: none;
+        padding: 0 0.375rem;
+        border-radius: 9999px;
+        font-size: 0.625rem;
+        line-height: 1rem;
+        color: white;
+        background: var(--green-700);
       }
 
       .button {
-        display: inline-block;
-        padding: 0.5rem 1.25rem;
+        flex: none;
+        padding: 0.5rem 1.5rem;
         border-radius: var(--radius);
         font-weight: 700;
         letter-spacing: var(--tracking-tight);
