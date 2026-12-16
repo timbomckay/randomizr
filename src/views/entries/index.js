@@ -1,7 +1,10 @@
 import { LitElement, html, css } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { base } from "../../styles/base.js";
-import { getStorage, updateStorage, getSettings, isKid, byBirth } from "../../utils/index.js";
+import { getStorage, updateStorage } from "../../utils/index.js";
+
+/** @param {Person[]} people */
+const byName = (people) => [...people].sort((a, b) => a.name.localeCompare(b.name));
 
 /** @typedef {import("../../utils/storage.js").Person} Person */
 
@@ -26,30 +29,11 @@ export class TheEntries extends LitElement {
         Gifts Randomizr
       </h1>
 
-      ${this.groupsTemplate()}
+      ${this.listTemplate(byName(this.list))}
 
       <div class="actions">
         <button class="button" type="button" @click="${this.start}">Start</button>
       </div>
-    `;
-  }
-
-  /** Kids and adults under their own headings, each oldest first. */
-  groupsTemplate() {
-    const people = byBirth(this.list);
-    const { kidsAge } = getSettings();
-    const kids = people.filter((p) => isKid(p, kidsAge));
-    const adults = people.filter((p) => !isKid(p, kidsAge));
-    if (!kids.length || !adults.length) return this.listTemplate(people);
-    return html`
-      <section>
-        <h2>Adults</h2>
-        ${this.listTemplate(adults)}
-      </section>
-      <section>
-        <h2>Kids <span class="age">${kidsAge} and under</span></h2>
-        ${this.listTemplate(kids)}
-      </section>
     `;
   }
 
@@ -138,24 +122,8 @@ export class TheEntries extends LitElement {
         }
       }
 
-      section {
-        display: grid;
-        gap: 1rem;
-      }
 
-      h2 {
-        font-size: 0.875rem;
-        font-weight: 800;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-        color: var(--slate-500);
-      }
 
-      .age {
-        font-weight: 600;
-        text-transform: none;
-        letter-spacing: normal;
-      }
 
       .total {
         display: inline-block;
