@@ -14,18 +14,20 @@ import {
 } from "../../utils/index.js";
 import "../../components/the-clock.js";
 import { scramble } from "./scramble.js";
+import { particles, sampleText } from "./particles.js";
 
 /** @typedef {import("../../utils/storage.js").Person} Person */
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 /**
- * How a draw is revealed: "scramble" (letters flicker through Christmas
- * fonts and lock in from the middle) or "reel" (names scroll up to a stop).
- * Trying the scramble out; whichever loses gets deleted.
- * @type {"scramble" | "reel"}
+ * How a draw is revealed: "particles" (the last name blows apart and the
+ * next gathers out of the swirl), "scramble" (letters flicker through
+ * Christmas fonts and lock in from the middle) or "reel" (names scroll up to
+ * a stop). Trying them out; whichever lose get deleted.
+ * @type {"particles" | "scramble" | "reel"}
  */
-const REVEAL = "scramble";
+const REVEAL = "particles";
 
 // The reel: a strip of full-screen names that scrolls up from the current
 // name and eases to a stop on the person drawn. Every name sits at a fixed
@@ -110,6 +112,7 @@ export class ThePresenting extends LitElement {
     active: { state: true },
     reel: { state: true },
     scrambling: { state: true },
+    particling: { state: true },
     stat: { state: true },
   };
 
@@ -129,6 +132,10 @@ export class ThePresenting extends LitElement {
     this.scrambling = null;
     /** @type {{ cancel: () => void } | null} */
     this.scrambler = null;
+    /** whether particles are drawing the name in, over the hidden landed name */
+    this.particling = false;
+    /** @type {{ cancel: () => void } | null} */
+    this.particler = null;
     /** index of the reel cell that holds the ending, if the reel ends on it */
     this.endingCell = -1;
     /** @type {(t: number) => void} applies the reel's focus at a point in the spin */
@@ -161,7 +168,7 @@ export class ThePresenting extends LitElement {
   }
 
   get revealing() {
-    return this.reel != null || this.scrambling != null;
+    return this.reel != null || this.scrambling != null || this.particling;
   }
 
   connectedCallback() {
@@ -206,13 +213,15 @@ export class ThePresenting extends LitElement {
       const ending = this.scrambling.winner === ENDING && !this.active;
       return html`<h1 class="scramble ${ending ? "ending" : ""}" aria-hidden="true"></h1>`;
     }
-    if (this.revealing) return this.reelTemplate();
+    if (this.reel) return this.reelTemplate();
+    // particles draw the name in over the real one, laid out but hidden
+    const ghost = this.particling ? "ghost" : "";
 
     const person = this.identity;
 
     if (person == null) {
       return html`<div class="finale">
-        <h1 class="ending ${this.landedFromReel ? "" : "fade"}">${ENDING}</h1>
+        <h1 class="ending ${this.landedFromReel ? "" : "fade"} ${ghost}">${ENDING}</h1>
         ${this.stat >= 0
           ? keyed(this.stat, html`<p class="stat">${this.stats[this.stat]}</p>`)
           : nothing}
@@ -223,7 +232,7 @@ export class ThePresenting extends LitElement {
     // is fresh for every draw
     return keyed(
       this.draws,
-      html`<h1 class=${this.landedFromReel ? "" : "fade"}>${person.name}</h1>`,
+      html`<h1 class="${this.landedFromReel ? "" : "fade"} ${ghost}">${person.name}</h1>`,
     );
   }
 
@@ -266,7 +275,9 @@ export class ThePresenting extends LitElement {
 
   render() {
     return html`
-      ${this.titleTemplate()}${this.clockTemplate()}
+      ${this.titleTemplate()}
+      ${this.particling ? html`<canvas class="particles" aria-hidden="true"></canvas>` : nothing}
+      ${this.clockTemplate()}
       <p class="visually-hidden" aria-live="polite">${this.announcement() || nothing}</p>
     `;
   }
@@ -332,6 +343,23 @@ export class ThePresenting extends LitElement {
     // still needs to look like a fresh draw.
     if (reducedMotion.matches || !winner) {
       this.landedFromReel = false;
+      return;
+    }
+
+    if (REVEAL === "particles") {
+      // the name on screen now, read before it's replaced
+      const box = this.getBoundingClientRect();
+      const shown = this.renderRoot.querySelector("h1");
+      const from = previous && shown ? sampleText(shown, box) : [];
+      this.landedFromReel = true;
+      this.particling = true;
+      await this.updateComplete;
+      const name = this.renderRoot.querySelector("h1");
+      const canvas = this.renderRoot.querySelector("canvas.particles");
+      if (!name || !(canvas instanceof HTMLCanvasElement)) return;
+      const run = particles(canvas, from, sampleText(name, box));
+      this.particler = run;
+      run.finished.then(() => run === this.particler && this._land());
       return;
     }
 
@@ -554,6 +582,10 @@ export class ThePresenting extends LitElement {
     this.scrambler = null;
     run?.cancel();
     this.scrambling = null;
+    const flying = this.particler;
+    this.particler = null;
+    flying?.cancel();
+    this.particling = false;
   }
 
   /** @param {KeyboardEvent} e */
@@ -593,6 +625,18 @@ export class ThePresenting extends LitElement {
       /* the letters change width as they flicker; keep the line centred */
       h1.scramble {
         white-space: pre-wrap;
+      }
+
+      .ghost {
+        visibility: hidden;
+      }
+
+      .particles {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
       }
 
       h1.ending {
