@@ -5,16 +5,16 @@
 // thousands of elements, so a TV keeps up. Tune the feel here.
 export const PARTICLES = {
   /** the whole reveal, in ms, from the first particle leaving to the last landing */
-  duration: 2200,
+  duration: 2600,
   /** how long one particle takes to fly in or out, in ms */
-  flight: 1300,
+  flight: 1100,
   /** how far the swirl throws particles, as a share of the screen */
   spread: 0.4,
   /**
    * ms at the end where the real name fades in over the gathered particles,
    * so the dots never show on their own
    */
-  settle: 450,
+  settle: 400,
   /** px between sampled particles, at 1280 wide; scales with the screen */
   gap: 1.5,
   /** particle size, as a share of the gap: over 1 they overlap into solid text */
@@ -177,7 +177,10 @@ export function particles(canvas, from, to) {
   // it clears, and the sweep fills what's left of the time
   const leaving = prepare(from, box, seed, 300, 0);
   const lead = from.length ? 250 : 0;
-  const arriving = prepare(to, box, seed + 3, duration - flight - lead - 200, lead);
+  // every particle lands before the settle, so the crossfade never shows
+  // the name ahead of its particles
+  const sweep = Math.max(0, duration - PARTICLES.settle - flight - lead - 200);
+  const arriving = prepare(to, box, seed + 3, sweep, lead);
 
   let start = 0;
   let frame = 0;

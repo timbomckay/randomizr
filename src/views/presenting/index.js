@@ -166,7 +166,10 @@ export class ThePresenting extends LitElement {
   render() {
     return html`
       ${this.titleTemplate()}
-      ${this.particling ? html`<canvas class="particles" aria-hidden="true"></canvas>` : nothing}
+      ${this.particling ? html`<canvas
+            class="particles ${this.settling ? "settled" : ""}"
+            aria-hidden="true"
+          ></canvas>` : nothing}
       ${this.clockTemplate()}
       <p class="visually-hidden" aria-live="polite">${this.announcement() || nothing}</p>
     `;
@@ -367,6 +370,12 @@ export class ThePresenting extends LitElement {
         width: 100%;
         height: 100%;
         pointer-events: none;
+        transition: opacity calc(var(--settle) * 0.8) linear;
+      }
+
+      /* the particles fade out as the name fades in over them */
+      .particles.settled {
+        opacity: 0;
       }
 
       h1.ending {
