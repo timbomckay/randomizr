@@ -8,16 +8,16 @@
 // each frame they're written straight into the canvas's pixels and put on
 // screen in one go. Tune the feel here.
 export const PARTICLES = {
-  /** the whole reveal, in ms, from the first particle leaving to the last landing */
-  duration: 2600,
+  /** ms from the first particle leaving to the last landing */
+  duration: 2400,
   /** how long one particle takes to fly in or out, in ms */
   flight: 1100,
   /** how far the swirl throws particles, as a share of the screen */
   spread: 0.4,
   /**
-   * ms at the end where the page's own name fades in over the landed
-   * particles. They match it almost exactly, so this only hides tiny
-   * differences in how the two draw the text.
+   * ms after the particles land for the page's own name to fade in over
+   * them. They match it almost exactly, so this only hides tiny differences
+   * in how the two draw the text.
    */
   settle: 200,
   /**
@@ -204,12 +204,12 @@ export function particles(canvas, from, to) {
   const image = ctx?.createImageData(w, h);
   const pixels = image ? new Uint32Array(image.data.buffer) : new Uint32Array();
 
-  const { duration, flight, settle } = PARTICLES;
+  const { duration, flight } = PARTICLES;
   const seed = Math.random() * 100;
   // the old name starts leaving at once; the new one starts gathering as it
-  // clears, and every particle lands before the settle
+  // clears, and the sweep fills what's left of the time
   const lead = from.count ? 250 : 0;
-  const sweep = Math.max(0, duration - settle - flight - lead - 200);
+  const sweep = Math.max(0, duration - flight - lead - 200);
   const leaving = prepare(from, w, h, seed, 300, 0);
   const arriving = prepare(to, w, h, seed + 3, sweep, lead);
   const white = pixel(PARTICLES.colors.white);
