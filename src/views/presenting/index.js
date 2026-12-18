@@ -228,7 +228,7 @@ export class ThePresenting extends LitElement {
     // the name on screen now, read before it's replaced
     const box = this.getBoundingClientRect();
     const shown = this.renderRoot.querySelector("h1");
-    const from = previous && shown ? sampleText(shown, box) : [];
+    const from = sampleText(previous ? shown : null, box);
     this.fadeIn = false;
     this.particling = true;
     this.settling = false;
