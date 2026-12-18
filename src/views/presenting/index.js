@@ -215,7 +215,8 @@ export class ThePresenting extends LitElement {
 
     const target = this.list.find((i) => i.uid === this.active);
 
-    if (target) target.count = String(Number(target.count) - 1);
+    // never below zero, even if the order and the counts ever disagree
+    if (target) target.count = String(Math.max(0, Number(target.count) - 1));
 
     updateStorage(this.list);
     logDraw(this.active);
