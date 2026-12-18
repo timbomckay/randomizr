@@ -1,4 +1,4 @@
-import { LitElement, html, css, nothing, unsafeCSS } from "lit";
+import { LitElement, html, css, nothing } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { base } from "../../styles/base.js";
 import {
@@ -13,7 +13,7 @@ import {
   roundStats,
 } from "../../utils/index.js";
 import "../../components/the-clock.js";
-import { particles, sampleText, loadFont, PARTICLES } from "./particles.js";
+import { particles, sampleName, loadFont, paint, layout, EMPTY } from "./particles.js";
 
 /** @typedef {import("../../utils/storage.js").Person} Person */
 
@@ -21,6 +21,24 @@ const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 /** what the last draw reveals once every gift is opened */
 const ENDING = "Merry Christmas";
+
+/** @typedef {import("./particles.js").Type} Type */
+
+const FAMILY = `"The Perfect Christmas"`;
+
+/** a name: as big as the screen allows, nearly a quarter of its width */
+const NAME = /** @type {Type} */ ({
+  family: FAMILY,
+  size: (box) => box.width * 0.225,
+  leading: 0.75,
+});
+
+/** the ending, smaller: it has the stats to fit under it */
+const ENDING_TYPE = /** @type {Type} */ ({
+  family: FAMILY,
+  size: () => 10 * parseFloat(getComputedStyle(document.documentElement).fontSize),
+  leading: 0.75,
+});
 
 /** The round's stats appear under the ending after this long, one at a time. */
 const STATS = { delay: 6000, every: 5000 };
@@ -33,7 +51,7 @@ export class ThePresenting extends LitElement {
     history: { state: true },
     active: { state: true },
     particling: { state: true },
-    settling: { state: true },
+    endingHeight: { state: true },
     stat: { state: true },
   };
 
@@ -44,16 +62,20 @@ export class ThePresenting extends LitElement {
     this.history = [];
     /** @type {string | undefined} uid of the person just drawn */
     this.active = undefined;
-    /** whether particles are drawing the name in, over the hidden landed name */
+    /** whether particles are mid-flight */
     this.particling = false;
-    /** whether the real name is fading in over the gathered particles */
-    this.settling = false;
     /** @type {{ cancel: () => void } | null} */
     this.particler = null;
-    /** @type {ReturnType<typeof setTimeout> | undefined} */
-    this.settleTimer = undefined;
-    /** whether the name on screen fades in, instead of gathering from particles */
-    this.fadeIn = true;
+    /** the name on the canvas, as particles, ready to blow apart */
+    this.shown = EMPTY;
+    /** @type {{ text: string, type: Type, width: number, height: number }} the name on the canvas, and the screen size it was drawn for */
+    this.shownAs = { text: "", type: NAME, width: 0, height: 0 };
+    /** counts reveals, so one that was overtaken while it waited stops */
+    this.reveals = 0;
+    /** how tall the ending is, to hang the stats under; 0 before it */
+    this.endingHeight = 0;
+    /** redraws the name when the screen changes size, as in full screen */
+    this.resizer = new ResizeObserver(() => this._refit());
     /** @type {string[]} uids still to draw, next first */
     this.order = [...stackGenerator()];
     /** draws so far, skips included: keys each name's entrance */
@@ -90,6 +112,7 @@ export class ThePresenting extends LitElement {
     // on the window, not the element: the element never has focus, so a
     // listener on it would never hear the keys
     window.addEventListener("keydown", this._handleKeydown);
+    this.resizer.observe(this);
 
     this._draw();
   }
@@ -97,33 +120,21 @@ export class ThePresenting extends LitElement {
   disconnectedCallback() {
     this.removeEventListener("click", this._advance);
     window.removeEventListener("keydown", this._handleKeydown);
+    this.resizer.disconnect();
     this._land();
     clearTimeout(this.statTimer);
 
     super.disconnectedCallback();
   }
 
-  titleTemplate() {
-    // particles draw the name in over the real one, laid out but hidden
-    const ghost = this.particling && !this.settling ? "ghost" : "";
-
-    const person = this.identity;
-
-    if (person == null) {
-      return html`<div class="finale">
-        <h1 class="ending ${this.fadeIn ? "fade" : ""} ${ghost}">${ENDING}</h1>
-        ${this.stat >= 0
-          ? keyed(this.stat, html`<p class="stat">${this.stats[this.stat]}</p>`)
-          : nothing}
-      </div>`;
-    }
-
-    // keyed on the draw number so the element, and its entrance animation,
-    // is fresh for every draw
-    return keyed(
-      this.draws,
-      html`<h1 class="${this.fadeIn ? "fade" : ""} ${ghost}">${person.name}</h1>`,
-    );
+  finaleTemplate() {
+    if (!this.endingHeight || this.identity) return nothing;
+    // as tall as the ending on the canvas, so the stats hang just under it
+    return html`<div class="finale" style="height: ${this.endingHeight}px">
+      ${this.stat >= 0
+        ? keyed(this.stat, html`<p class="stat">${this.stats[this.stat]}</p>`)
+        : nothing}
+    </div>`;
   }
 
   /** @param {Map<string, unknown>} changed */
@@ -165,8 +176,8 @@ export class ThePresenting extends LitElement {
 
   render() {
     return html`
-      ${this.titleTemplate()}
-      ${this.particling ? html`<canvas class="particles" aria-hidden="true"></canvas>` : nothing}
+      <canvas aria-hidden="true"></canvas>
+      ${this.finaleTemplate()}
       ${this.clockTemplate()}
       <p class="visually-hidden" aria-live="polite">${this.announcement() || nothing}</p>
     `;
@@ -192,9 +203,9 @@ export class ThePresenting extends LitElement {
     this._announce();
 
     if (this.active == null) {
-      // every gift is opened: the last name scrolls away and the ending
-      // scrolls in, the same way every name arrived. Only once, though.
-      if (previous) this._reveal(ENDING, previous);
+      // every gift is opened: the last name blows away and the ending
+      // gathers in, the same way every name arrived. Only once, though.
+      if (previous) this._reveal(ENDING);
       return;
     }
 
@@ -209,46 +220,78 @@ export class ThePresenting extends LitElement {
     updateStorage(this.list);
     logDraw(this.active);
 
-    this._reveal(target?.name ?? "", previous);
+    this._reveal(target?.name ?? "");
   }
 
   /**
+   * The name on screen blows apart and `winner` gathers out of it. Every
+   * name lives on the canvas: it stays there, as particles, until the next
+   * draw blows it apart.
    * @param {string} winner
-   * @param {Person | undefined} previous the person on screen before this draw
    */
-  async _reveal(winner, previous) {
-    if (reducedMotion.matches || !winner) {
-      this.fadeIn = true;
+  async _reveal(winner) {
+    const reveal = ++this.reveals;
+    this._land();
+    await this.updateComplete;
+    const canvas = this.canvas;
+    if (!canvas) return;
+    const type = winner === ENDING && !this.active ? ENDING_TYPE : NAME;
+    // the font loads the first time it's used: wait for it, or the name is
+    // drawn in the fallback
+    await loadFont(winner, type, canvas.getBoundingClientRect());
+    // another draw came in while this one waited: it takes over
+    if (reveal !== this.reveals) return;
+    // measured now, not before the wait: the screen may have changed size
+    const box = canvas.getBoundingClientRect();
+    // the name on screen, at the size it is now
+    this._refit();
+
+    const from = this.shown;
+    const to = sampleName(winner, type, box);
+    this.shown = to;
+    this.shownAs = { text: winner, type, width: box.width, height: box.height };
+    this.endingHeight = type === ENDING_TYPE ? this._height(winner, type, box) : 0;
+
+    if (reducedMotion.matches) {
+      paint(canvas, to);
       return;
     }
-
-    // the name on screen now, read before it's replaced
-    const box = this.getBoundingClientRect();
-    const shown = this.renderRoot.querySelector("h1");
-    const from = sampleText(previous ? shown : null, box);
-    this.fadeIn = false;
     this.particling = true;
-    this.settling = false;
-    await this.updateComplete;
-    const name = this.renderRoot.querySelector("h1");
-    const canvas = this.renderRoot.querySelector("canvas.particles");
-    if (!name || !(canvas instanceof HTMLCanvasElement)) return;
-    // the name's font loads the first time it's used: wait for it, or the
-    // particles gather into the fallback font
-    await loadFont(name);
-    if (!this.particling) return;
-    const run = particles(canvas, from, sampleText(name, box));
+    const run = particles(canvas, from, to);
     this.particler = run;
-    run.finished.then(() => {
-      if (run !== this.particler) return;
-      // landed: the page's own name fades in over the particles, which stay
-      // at full strength until it's all the way in, so the name never dims
-      this.settling = true;
-      this.settleTimer = setTimeout(
-        () => run === this.particler && this._land(),
-        PARTICLES.settle + 50,
-      );
-    });
+    run.finished.then(() => run === this.particler && this._land());
+  }
+
+  get canvas() {
+    const canvas = this.renderRoot.querySelector("canvas");
+    return canvas instanceof HTMLCanvasElement ? canvas : null;
+  }
+
+  /**
+   * How tall a name stands on screen.
+   * @param {string} text
+   * @param {Type} type
+   * @param {DOMRect} box
+   */
+  _height(text, type, box) {
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!ctx) return 0;
+    ctx.font = `${type.size(box)}px ${type.family}`;
+    return layout(ctx, text, type.size(box), type.leading, box).height;
+  }
+
+  /** The screen changed size: the name on it is drawn again to fit. */
+  _refit() {
+    const canvas = this.canvas;
+    if (!canvas || !this.shownAs.text) return;
+    const box = canvas.getBoundingClientRect();
+    const { text, type, width, height } = this.shownAs;
+    if (box.width === width && box.height === height) return;
+    this._land();
+    this.shown = sampleName(text, type, box);
+    this.shownAs = { text, type, width: box.width, height: box.height };
+    if (this.endingHeight) this.endingHeight = this._height(text, type, box);
+    paint(canvas, this.shown);
   }
 
   /**
@@ -312,13 +355,14 @@ export class ThePresenting extends LitElement {
     this.dispatchEvent(new CustomEvent("draw", { detail: this.identity?.name }));
   }
 
+  /** Stops any particles in flight, and shows the name whole. */
   _land() {
-    clearTimeout(this.settleTimer);
     const flying = this.particler;
     this.particler = null;
     flying?.cancel();
-    this.settling = false;
     this.particling = false;
+    const canvas = this.canvas;
+    if (flying && canvas) paint(canvas, this.shown);
   }
 
   /** @param {KeyboardEvent} e */
@@ -340,7 +384,6 @@ export class ThePresenting extends LitElement {
     base,
     css`
       :host {
-        --settle: ${unsafeCSS(PARTICLES.settle)}ms;
         position: absolute;
         inset: 0;
         display: grid;
@@ -348,33 +391,12 @@ export class ThePresenting extends LitElement {
         user-select: none;
       }
 
-      h1 {
-        text-align: center;
-        font-family: "The Perfect Christmas";
-        font-weight: normal;
-        font-size: 22.5vw;
-        line-height: 0.75;
-      }
-
-      /* laid out but unseen while particles gather it, then faded in over them */
-      .ghost {
-        opacity: 0;
-      }
-
-      h1 {
-        transition: opacity var(--settle) ease-out;
-      }
-
-      .particles {
+      canvas {
         position: absolute;
         inset: 0;
         width: 100%;
         height: 100%;
         pointer-events: none;
-      }
-
-      h1.ending {
-        font-size: 10rem;
       }
 
       /* the stats sit under the ending without moving it off centre */
@@ -411,10 +433,6 @@ export class ThePresenting extends LitElement {
         .stat {
           animation-name: fade-in;
         }
-      }
-
-      .fade {
-        animation: fade-in 400ms ease-out;
       }
 
       @keyframes fade-in {

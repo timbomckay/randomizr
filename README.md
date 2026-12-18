@@ -54,7 +54,7 @@ With **kids first** on, the kids (the kids' age or under on the day, 12 unless c
 
 The order is worked out from the saved counts each time presenting starts, so a game resumed halfway through re-deals what's left the same way.
 
-The reveal (`src/views/presenting`) turns each name into particles: the name on screen blows apart along a swirl and the next gathers out of it, then the real name fades in over the particles. The particles are read from the name as the page draws it, so they follow whatever font it uses; the reveal waits for that font to load first. Tune it in `particles.js`.
+The reveal (`src/views/presenting`) is all on one canvas: every pixel of a name is a particle. The name on screen blows apart along a swirl and the next gathers out of it, and it stays on the canvas as particles until the next draw. The canvas lays names out itself (size, centring, wrapping long names), waits for the font before drawing, and redraws when the screen changes size, as in full screen. Tune it in `particles.js`.
 
 ## Stack
 

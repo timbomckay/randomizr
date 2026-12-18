@@ -2,7 +2,8 @@
 // (https://ics.media/en/entry/221216/): every pixel of the name is a
 // particle, with that pixel's own opacity. The last name blows apart along a
 // smooth swirl and the next one gathers out of it, sweeping in from left to
-// right. Landed, the particles are the name itself, pixel for pixel.
+// right. Landed, the particles are the name itself, pixel for pixel, and the
+// name stays on the canvas until the next draw blows it apart.
 //
 // Tens of thousands of particles is too many to draw one shape at a time, so
 // each frame they're written straight into the canvas's pixels and put on
@@ -15,12 +16,6 @@ export const PARTICLES = {
   /** how far the swirl throws particles, as a share of the screen */
   spread: 0.4,
   /**
-   * ms after the particles land for the page's own name to fade in over
-   * them. They match it almost exactly, so this only hides tiny differences
-   * in how the two draw the text.
-   */
-  settle: 200,
-  /**
    * The most particles one name may have. A bigger name skips pixels in an
    * even grid to stay under it, so a slow TV keeps up.
    */
@@ -32,68 +27,117 @@ export const PARTICLES = {
 
 /**
  * A name as particles: where each sits on the canvas, in device pixels, and
- * its opacity (0 to 255).
- * @typedef {{ x: Uint16Array, y: Uint16Array, a: Uint8Array, count: number }} Sample
+ * its opacity (0 to 255). `image` is the name itself, drawn whole, for when
+ * it sits still.
+ * @typedef {object} Sample
+ * @property {Uint16Array} x
+ * @property {Uint16Array} y
+ * @property {Uint8Array} a
+ * @property {number} count
+ * @property {ImageData | null} image
+ */
+
+/** no name: nothing to blow apart */
+export const EMPTY = /** @type {Sample} */ ({
+  x: new Uint16Array(),
+  y: new Uint16Array(),
+  a: new Uint8Array(),
+  count: 0,
+  image: null,
+});
+
+/**
+ * How a name is set: the typeface, and its size for a given screen.
+ * @typedef {{ family: string, size: (box: DOMRect) => number, leading: number }} Type
  */
 
 /**
- * Waits for the font an element's text is set in. A font loads the first time
- * the page uses it, so without this the first name samples the fallback.
- * @param {Element} el
+ * @param {Type} type
+ * @param {DOMRect} box
  */
-export async function loadFont(el) {
-  const style = getComputedStyle(el);
-  const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+const fontOf = (type, box) => `${type.size(box)}px ${type.family}`;
+
+/**
+ * Waits for the name's font. A font loads the first time the page uses it,
+ * so without this the first name is drawn in the fallback.
+ * @param {string} text
+ * @param {Type} type
+ * @param {DOMRect} box
+ */
+export async function loadFont(text, type, box) {
   try {
-    await document.fonts.load(font, el.textContent ?? "");
+    await document.fonts.load(fontOf(type, box), text);
   } catch {
     // a font that can't load falls back; the particles follow the fallback
   }
 }
 
 /**
- * Turns an element's text into particles: each word is drawn onto a hidden
- * canvas exactly where the page lays it out, at the screen's full
- * resolution, then read back pixel by pixel.
- * @param {Element | null} el the name, already laid out (it may be invisible);
- *   none gives no particles
+ * Where each line of a name goes: as big as the type says, wrapped between
+ * words when it's wider than the screen, every line centred, and the whole
+ * block centred top to bottom.
+ * @param {CanvasRenderingContext2D} ctx with the font set
+ * @param {string} text
+ * @param {number} size font size, px
+ * @param {number} leading line height, as a share of the size
+ * @param {DOMRect} box
+ * @returns {{ lines: { text: string, baseline: number }[], height: number }}
+ */
+export function layout(ctx, text, size, leading, box) {
+  const words = text.split(/\s+/).filter(Boolean);
+  /** @type {string[]} */
+  const lines = [];
+  for (const word of words) {
+    const line = lines.at(-1);
+    if (line != null && ctx.measureText(`${line} ${word}`).width <= box.width * 0.96) {
+      lines[lines.length - 1] = `${line} ${word}`;
+    } else {
+      lines.push(word);
+    }
+  }
+  const metrics = ctx.measureText(text || "M");
+  const ascent = metrics.fontBoundingBoxAscent;
+  const descent = metrics.fontBoundingBoxDescent;
+  const lineHeight = size * leading;
+  const height = lineHeight * lines.length;
+  const top = (box.height - height) / 2;
+  // as a page sets a line: the glyphs centred in the line's height
+  const inLine = (lineHeight - (ascent + descent)) / 2 + ascent;
+  return {
+    lines: lines.map((line, i) => ({ text: line, baseline: top + i * lineHeight + inLine })),
+    height,
+  };
+}
+
+/**
+ * Turns a name into particles: it's drawn onto a hidden canvas, centred on
+ * screen, at the screen's full resolution, then read back pixel by pixel.
+ * @param {string} text
+ * @param {Type} type
  * @param {DOMRect} box the canvas the particles are for
  * @returns {Sample}
  */
-export function sampleText(el, box) {
+export function sampleName(text, type, box) {
   const dpr = window.devicePixelRatio || 1;
   const w = Math.round(box.width * dpr);
   const h = Math.round(box.height * dpr);
-  const empty = { x: new Uint16Array(), y: new Uint16Array(), a: new Uint8Array(), count: 0 };
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!el || !ctx || w === 0 || h === 0) return empty;
+  if (!text || !ctx || w === 0 || h === 0) return EMPTY;
 
-  const style = getComputedStyle(el);
   ctx.scale(dpr, dpr);
-  ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  ctx.font = fontOf(type, box);
   ctx.fillStyle = "#fff";
+  ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
-
-  // word by word, at the place the page put each one, so wrapped names
-  // come out on the same lines
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  const range = document.createRange();
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const text = node.textContent ?? "";
-    for (const match of text.matchAll(/\S+/g)) {
-      const start = match.index ?? 0;
-      range.setStart(node, start);
-      range.setEnd(node, start + match[0].length);
-      const rect = range.getBoundingClientRect();
-      const ascent = ctx.measureText(match[0]).fontBoundingBoxAscent;
-      ctx.fillText(match[0], rect.left - box.left, rect.top - box.top + ascent);
-    }
+  for (const line of layout(ctx, text, type.size(box), type.leading, box).lines) {
+    ctx.fillText(line.text, box.width / 2, line.baseline);
   }
 
-  const data = ctx.getImageData(0, 0, w, h).data;
+  const image = ctx.getImageData(0, 0, w, h);
+  const { data } = image;
   let ink = 0;
   for (let i = 3; i < data.length; i += 4) if (data[i] > 0) ink++;
   // over the limit: every second (or third...) pixel each way
@@ -113,7 +157,25 @@ export function sampleText(el, box) {
       count++;
     }
   }
-  return { x, y, a, count };
+  return { x, y, a, count, image };
+}
+
+/**
+ * Shows a name sitting still: the name itself, whole, so a big name that
+ * skipped pixels for its particles still lands solid.
+ * @param {HTMLCanvasElement} canvas
+ * @param {Sample} sample
+ */
+export function paint(canvas, sample) {
+  const box = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(box.width * dpr);
+  canvas.height = Math.round(box.height * dpr);
+  const ctx = canvas.getContext("2d");
+  if (!ctx || !sample.image) return;
+  if (sample.image.width === canvas.width && sample.image.height === canvas.height) {
+    ctx.putImageData(sample.image, 0, 0);
+  }
 }
 
 /**
@@ -257,6 +319,7 @@ export function particles(canvas, from, to) {
       ctx.putImageData(image, 0, 0);
     }
     if (ms >= duration) {
+      paint(canvas, to);
       done();
       return;
     }
