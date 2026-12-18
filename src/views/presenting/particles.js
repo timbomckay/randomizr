@@ -10,16 +10,36 @@ export const PARTICLES = {
   flight: 1300,
   /** how far the swirl throws particles, as a share of the screen */
   spread: 0.4,
+  /**
+   * ms at the end where the real name fades in over the gathered particles,
+   * so the dots never show on their own
+   */
+  settle: 450,
   /** px between sampled particles, at 1280 wide; scales with the screen */
-  gap: 2,
-  /** particle size in px, at 1280 wide */
-  size: 1.6,
+  gap: 1.5,
+  /** particle size, as a share of the gap: over 1 they overlap into solid text */
+  size: 1.3,
   /** share of particles drawn in gold instead of white */
   gold: 0.12,
   colors: { white: "#ffffff", gold: "#f3d27a" },
 };
 
 /** @typedef {{ x: number, y: number, a: number }} Point */
+
+/**
+ * Waits for the font an element's text is set in. A font loads the first time
+ * the page uses it, so without this the first name samples the fallback.
+ * @param {Element} el
+ */
+export async function loadFont(el) {
+  const style = getComputedStyle(el);
+  const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  try {
+    await document.fonts.load(font, el.textContent ?? "");
+  } catch {
+    // a font that can't load falls back; the particles follow the fallback
+  }
+}
 
 /**
  * Where an element's text sits, as points a few pixels apart: each word is
@@ -30,8 +50,7 @@ export const PARTICLES = {
  * @returns {Point[]}
  */
 export function sampleText(el, box) {
-  const scale = box.width / 1280;
-  const gap = Math.max(2, Math.round(PARTICLES.gap * scale));
+  const gap = Math.max(1, PARTICLES.gap * (box.width / 1280));
   const w = Math.ceil(box.width);
   const h = Math.ceil(box.height);
   const canvas = document.createElement("canvas");
@@ -64,8 +83,11 @@ export function sampleText(el, box) {
   const data = ctx.getImageData(0, 0, w, h).data;
   /** @type {Point[]} */
   const points = [];
-  for (let y = 0; y < h; y += gap) {
-    for (let x = 0; x < w; x += gap) {
+  for (let fy = 0; fy < h; fy += gap) {
+    for (let fx = 0; fx < w; fx += gap) {
+      const x = Math.round(fx);
+      const y = Math.round(fy);
+      if (x >= w || y >= h) continue;
       const a = data[(y * w + x) * 4 + 3];
       if (a > 20) points.push({ x, y, a: a / 255 });
     }
@@ -146,7 +168,8 @@ export function particles(canvas, from, to) {
   canvas.width = Math.round(box.width * dpr);
   canvas.height = Math.round(box.height * dpr);
   const ctx = canvas.getContext("2d");
-  const size = PARTICLES.size * (box.width / 1280);
+  const gap = Math.max(1, PARTICLES.gap * (box.width / 1280));
+  const size = PARTICLES.size * gap;
 
   const { duration, flight } = PARTICLES;
   const seed = Math.random() * 100;
@@ -182,8 +205,8 @@ export function particles(canvas, from, to) {
       if (alpha <= 0.02) continue;
       const level = Math.min(LEVELS - 1, Math.floor(alpha * LEVELS));
       paths[(p.gold ? LEVELS : 0) + level].rect(
-        p.x + p.dx * away,
-        p.y + p.dy * away,
+        p.x + p.dx * away - size / 2,
+        p.y + p.dy * away - size / 2,
         size,
         size,
       );

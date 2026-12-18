@@ -16,7 +16,7 @@ import { groupsOf } from "./groups.js";
  *   one bowl hands over to the next, whenever the bowl allows it.
  *
  * Back-to-back draws can still happen when they're unavoidable, such as when
- * one person has most of the gifts left. The reel makes each one visible.
+ * one person has most of the gifts left. The reveal makes each one visible.
  */
 
 /** @param {number[]} values */

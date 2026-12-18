@@ -1,4 +1,4 @@
-import { LitElement, html, css, nothing } from "lit";
+import { LitElement, html, css, nothing, unsafeCSS } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { base } from "../../styles/base.js";
 import {
@@ -13,91 +13,13 @@ import {
   roundStats,
 } from "../../utils/index.js";
 import "../../components/the-clock.js";
-import { scramble } from "./scramble.js";
-import { particles, sampleText } from "./particles.js";
+import { particles, sampleText, loadFont, PARTICLES } from "./particles.js";
 
 /** @typedef {import("../../utils/storage.js").Person} Person */
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-/**
- * How a draw is revealed: "particles" (the last name blows apart and the
- * next gathers out of the swirl), "scramble" (letters flicker through
- * Christmas fonts and lock in from the middle) or "reel" (names scroll up to
- * a stop). Trying them out; whichever lose get deleted.
- * @type {"particles" | "scramble" | "reel"}
- */
-const REVEAL = "particles";
-
-// The reel: a strip of full-screen names that scrolls up from the current
-// name and eases to a stop on the person drawn. Every name sits at a fixed
-// spot on the strip and the whole strip moves as one, so the only motion is a
-// single smooth scroll. Tune the feel here.
-const REEL = {
-  /** names the reel travels through: the current name ... the winner */
-  length: 13,
-  duration: 3400,
-  /**
-   * The motion is set by how fast names pass the middle of the screen, the
-   * speed the eye actually reads, like a prize wheel: it speeds up smoothly
-   * for this share of the time, then slows at a steady rate to a gentle stop.
-   *
-   * Names look alike to the eye, so if the reel moves close to a whole name
-   * per frame, the wagon-wheel effect makes it look like it's running
-   * backwards. Keep it under about a quarter of a name per frame on a 30fps
-   * TV. The top speed is 2 × (length - 1) / duration: 7.1 names a second
-   * here, 0.24 per frame at 30fps.
-   */
-  speedUp: 0.2,
-  /**
-   * Focus, as in a scroll highlight: the name crossing the middle of the
-   * screen is sharp and bright, and names dim and blur the further they are
-   * from it, fully by `focusRange` of a screen away. At the stop the names
-   * either side are a full screen off, so the winner is alone on screen.
-   */
-  focusRange: 0.5,
-  /** how dim a name out of focus gets (0 is invisible) */
-  dim: 0.2,
-  /** how blurred a name out of focus gets, in px */
-  focusBlur: 8,
-  /**
-   * extra motion blur on every name at top speed, gone well before the stop;
-   * it also hides the wagon-wheel effect
-   */
-  blur: 6,
-  /**
-   * Space between names mid-spin, as a share of the screen height. Names are
-   * a full screen apart at the start and at the winner, closing up in
-   * between. It's never tighter than the text. Names stay full size.
-   */
-  spacing: 0.4,
-  /** how many names it takes for the spacing to close up from either end */
-  spread: 1.5,
-  /** extra names above the start and below the winner, seen mid-spin */
-  padding: 2,
-};
-
-/**
- * How far through the reel (0 to 1, in names) at time t (0 to 1): speed rises
- * along a smoothstep for the first `up` of the time, then falls in a straight
- * line to zero, so the names-per-second the eye sees climbs smoothly and then
- * eases down at a steady rate.
- * @param {number} t
- * @param {number} up
- */
-function wheel(t, up) {
-  t = Math.min(1, Math.max(0, t));
-  // area under the speed curve, so the result ends at exactly 1
-  const area = up / 2 + (1 - up) / 2;
-  if (t <= up) {
-    const u = t / up;
-    return (up * (u ** 3 - u ** 4 / 2)) / area;
-  }
-  const u = (t - up) / (1 - up);
-  return (up / 2 + (1 - up) * (u - (u * u) / 2)) / area;
-}
-
-/** what the reel lands on once every gift is opened */
+/** what the last draw reveals once every gift is opened */
 const ENDING = "Merry Christmas";
 
 /** The round's stats appear under the ending after this long, one at a time. */
@@ -110,9 +32,8 @@ export class ThePresenting extends LitElement {
     list: { state: true },
     history: { state: true },
     active: { state: true },
-    reel: { state: true },
-    scrambling: { state: true },
     particling: { state: true },
+    settling: { state: true },
     stat: { state: true },
   };
 
@@ -123,27 +44,16 @@ export class ThePresenting extends LitElement {
     this.history = [];
     /** @type {string | undefined} uid of the person just drawn */
     this.active = undefined;
-    /**
-     * @type {{ name: string, y: number }[] | null} names on the reel while
-     * it's spinning, and where each sits on the strip (px from the start)
-     */
-    this.reel = null;
-    /** @type {{ winner: string } | null} the name being scrambled to, mid-reveal */
-    this.scrambling = null;
-    /** @type {{ cancel: () => void } | null} */
-    this.scrambler = null;
     /** whether particles are drawing the name in, over the hidden landed name */
     this.particling = false;
+    /** whether the real name is fading in over the gathered particles */
+    this.settling = false;
     /** @type {{ cancel: () => void } | null} */
     this.particler = null;
-    /** index of the reel cell that holds the ending, if the reel ends on it */
-    this.endingCell = -1;
-    /** @type {(t: number) => void} applies the reel's focus at a point in the spin */
-    this._paintFocus = () => {};
-    /** @type {Animation[]} */
-    this.spin = [];
-    /** whether the last draw landed off the reel, or should fade in */
-    this.landedFromReel = false;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    this.settleTimer = undefined;
+    /** whether the name on screen fades in, instead of gathering from particles */
+    this.fadeIn = true;
     /** @type {string[]} uids still to draw, next first */
     this.order = [...stackGenerator()];
     /** draws so far, skips included: keys each name's entrance */
@@ -168,7 +78,7 @@ export class ThePresenting extends LitElement {
   }
 
   get revealing() {
-    return this.reel != null || this.scrambling != null || this.particling;
+    return this.particling;
   }
 
   connectedCallback() {
@@ -187,41 +97,21 @@ export class ThePresenting extends LitElement {
   disconnectedCallback() {
     this.removeEventListener("click", this._advance);
     window.removeEventListener("keydown", this._handleKeydown);
-    this.spin.forEach((a) => a.cancel());
+    this._land();
     clearTimeout(this.statTimer);
 
     super.disconnectedCallback();
   }
 
-  reelTemplate() {
-    return html`
-      <div class="reel" aria-hidden="true">
-        <div class="strip">
-          ${(this.reel ?? []).map(
-            ({ name, y }, i) =>
-              html`<div class="cell" style="transform: translateY(${y}px)">
-                <h1 class=${i === this.endingCell ? "ending" : ""}>${name || html`&nbsp;`}</h1>
-              </div>`,
-          )}
-        </div>
-      </div>
-    `;
-  }
-
   titleTemplate() {
-    if (this.scrambling) {
-      const ending = this.scrambling.winner === ENDING && !this.active;
-      return html`<h1 class="scramble ${ending ? "ending" : ""}" aria-hidden="true"></h1>`;
-    }
-    if (this.reel) return this.reelTemplate();
     // particles draw the name in over the real one, laid out but hidden
-    const ghost = this.particling ? "ghost" : "";
+    const ghost = this.particling && !this.settling ? "ghost" : "";
 
     const person = this.identity;
 
     if (person == null) {
       return html`<div class="finale">
-        <h1 class="ending ${this.landedFromReel ? "" : "fade"} ${ghost}">${ENDING}</h1>
+        <h1 class="ending ${this.fadeIn ? "fade" : ""} ${ghost}">${ENDING}</h1>
         ${this.stat >= 0
           ? keyed(this.stat, html`<p class="stat">${this.stats[this.stat]}</p>`)
           : nothing}
@@ -232,7 +122,7 @@ export class ThePresenting extends LitElement {
     // is fresh for every draw
     return keyed(
       this.draws,
-      html`<h1 class="${this.landedFromReel ? "" : "fade"} ${ghost}">${person.name}</h1>`,
+      html`<h1 class="${this.fadeIn ? "fade" : ""} ${ghost}">${person.name}</h1>`,
     );
   }
 
@@ -286,7 +176,7 @@ export class ThePresenting extends LitElement {
     this.dispatchEvent(new CustomEvent("end"));
   }
 
-  /** Skips a spinning reel to its stop, otherwise draws the next person. */
+  /** Skips the particles to the landed name, otherwise draws the next person. */
   _advance = () => {
     if (this.revealing) {
       this._land();
@@ -327,190 +217,34 @@ export class ThePresenting extends LitElement {
    * @param {Person | undefined} previous the person on screen before this draw
    */
   async _reveal(winner, previous) {
-    // only names still in play, plus whoever was just drawn (who may be on 0
-    // now): people who are done don't spin past. With kids first, only the
-    // winner's own group spins: a grown-up who can't win yet doesn't either.
-    const drawn = this.list.find((p) => p.uid === this.active);
-    const { kidsAge } = getSettings();
-    const sameGroup = (/** @type {Person} */ p) =>
-      !drawn || isKid(p, kidsAge) === isKid(drawn, kidsAge);
-    const inPlay = this.list.filter(
-      (p) => (Number(p.count) > 0 || p.uid === this.active) && sameGroup(p),
-    );
-    const names = inPlay.map((p) => p.name);
-
-    // Always spin, even with one name left: the same person twice in a row
-    // still needs to look like a fresh draw.
     if (reducedMotion.matches || !winner) {
-      this.landedFromReel = false;
+      this.fadeIn = true;
       return;
     }
 
-    if (REVEAL === "particles") {
-      // the name on screen now, read before it's replaced
-      const box = this.getBoundingClientRect();
-      const shown = this.renderRoot.querySelector("h1");
-      const from = previous && shown ? sampleText(shown, box) : [];
-      this.landedFromReel = true;
-      this.particling = true;
-      await this.updateComplete;
-      const name = this.renderRoot.querySelector("h1");
-      const canvas = this.renderRoot.querySelector("canvas.particles");
-      if (!name || !(canvas instanceof HTMLCanvasElement)) return;
-      const run = particles(canvas, from, sampleText(name, box));
-      this.particler = run;
-      run.finished.then(() => run === this.particler && this._land());
-      return;
-    }
-
-    if (REVEAL === "scramble") {
-      this.landedFromReel = true;
-      this.scrambling = { winner };
-      await this.updateComplete;
-      const el = this.renderRoot.querySelector("h1.scramble");
-      if (!(el instanceof HTMLElement)) return;
-      const run = scramble(el, winner, names.length ? names : [winner]);
-      this.scrambler = run;
-      run.finished.then(() => run === this.scrambler && this._land());
-      return;
-    }
-
-    // Near the end there are only a few gifts left to draw from, so the reel
-    // gets shorter and slower: the very last gift is a slow glide from the
-    // current name to the final one.
-    const giftsLeft = inPlay.reduce((sum, p) => sum + Math.max(0, Number(p.count)), 0) + 1;
-    let length = Math.max(2, Math.min(REEL.length, giftsLeft + 1));
-
-    /**
-     * A random name in play, avoiding the given neighbours where possible.
-     * @param {...(string | undefined)} not
-     */
-    const pick = (...not) => {
-      const options = names.filter((n) => !not.includes(n));
-      const from = options.length ? options : names.filter((n) => n !== not[0]);
-      const pool = from.length ? from : names;
-      // nobody left in play (the ending): blank space
-      return pool[Math.floor(Math.random() * pool.length)] ?? "";
-    };
-
-    // the run starts on whoever is on screen now, so nothing vanishes when
-    // the reel starts; on the first draw it starts blank, so the first name
-    // rises from the bottom of an empty screen. Then random names, never the
-    // same twice in a row where there's a choice, ending on the winner.
-    const start = previous?.name ?? "";
-
-    // With exactly two names to alternate between, the reel only lands on
-    // the winner without a repeat if its length suits where it starts:
-    // Ben → Alice → Ben works in 3, not in 4. Nudge the length by one.
-    const pool = new Set(names);
-    if (pool.size === 2 && pool.has(start) && (start === winner) !== ((length - 1) % 2 === 0)) {
-      length += length < REEL.length ? 1 : -1;
-    }
-    const duration = REEL.duration * (0.6 + (0.4 * (length - 1)) / (REEL.length - 1));
-
-    // built backwards from the winner, so each name only has to differ from
-    // the one after it, and the first from the start too
-    /** @type {string[]} */
-    const run = Array(length);
-    run[0] = start;
-    run[length - 1] = winner;
-    for (let i = length - 2; i >= 1; i--) {
-      run[i] = i === 1 ? pick(run[i + 1], start) : pick(run[i + 1]);
-    }
-
-    // padding above the start (blank on the first draw) and below the winner
-    const reelNames = [...run];
-    for (let i = 0; i < REEL.padding; i++) {
-      reelNames.unshift(previous ? pick(reelNames[0]) : "");
-      reelNames.push(pick(reelNames.at(-1)));
-    }
-
-    const first = REEL.padding;
-    const last = REEL.padding + length - 1;
-    this.endingCell = winner === ENDING && !this.active ? last : -1;
-
-    // Lay the names out on the strip: a full screen apart at the start and
-    // at the winner (and in the padding), closing toward the tightest gap in
-    // between. The tightest gap is the share of the screen asked for, but
-    // never so tight that one name runs into the next (an h1 is 22.5vw with
-    // a 0.75 line height). The gap changes smoothly along the strip, not in
-    // steps from name to name, so the scroll speed has no kinks in it.
-    const h = this.clientHeight;
-    const textHeight = window.innerWidth * 0.225 * 0.75;
-    const tight = Math.min(h, Math.max(h * REEL.spacing, textHeight * 1.25));
-    const closeness = (/** @type {number} */ d) => 1 / (1 + (d / REEL.spread) ** 2);
-    const gapAt = (/** @type {number} */ x) =>
-      x <= first || x >= last
-        ? h
-        : tight + (h - tight) * Math.max(closeness(x - first), closeness(last - x));
-
-    // position along the strip at every 1/STEPS of a name
-    const STEPS = 40;
-    /** @type {number[]} */
-    const along = [0];
-    for (let j = 1; j <= (reelNames.length - 1) * STEPS; j++) {
-      along.push(along[j - 1] + gapAt((j - 0.5) / STEPS) / STEPS);
-    }
-    const at = (/** @type {number} */ x) => {
-      const j = Math.min(along.length - 2, Math.floor(x * STEPS));
-      return along[j] + (along[j + 1] - along[j]) * (x * STEPS - j);
-    };
-    const origin = at(first);
-
-    this.reel = reelNames.map((name, i) => ({ name, y: at(i) - origin }));
-    this.landedFromReel = true;
+    // the name on screen now, read before it's replaced
+    const box = this.getBoundingClientRect();
+    const shown = this.renderRoot.querySelector("h1");
+    const from = previous && shown ? sampleText(shown, box) : [];
+    this.fadeIn = false;
+    this.particling = true;
+    this.settling = false;
     await this.updateComplete;
-
-    const strip = this.renderRoot.querySelector(".strip");
-    if (!(strip instanceof HTMLElement)) return;
-
-    // Keyframes sampled from the wheel curve, in names, then turned into
-    // pixels along the strip: the speed the eye reads follows the curve
-    // exactly, wherever the names are bunched or spread.
-    const FRAMES = 120;
-    const scroll = Array.from({ length: FRAMES + 1 }, (_, i) => {
-      const x = first + wheel(i / FRAMES, REEL.speedUp) * (last - first);
-      return { transform: `translateY(${-(at(x) - origin)}px)` };
-    });
-    const timing = { duration, fill: /** @type {const} */ ("forwards") };
-
-    this.spin = [strip.animate(scroll, timing)];
-    const spin = this.spin;
-
-    // Focus is worked out per frame from the spin's own clock, so it always
-    // matches where the strip is drawn. Names more than a screen and a half
-    // away are off screen and skipped.
-    const cells = [...this.renderRoot.querySelectorAll(".cell")].filter(
-      (c) => c instanceof HTMLElement,
-    );
-    const ys = this.reel.map((c) => c.y);
-    /** @param {number} t time through the spin, 0 to 1 */
-    this._paintFocus = (t) => {
-      const offset = at(first + wheel(t, REEL.speedUp) * (last - first)) - origin;
-      // speed as a share of top speed, squared so the motion blur clears early
-      const speed =
-        t <= REEL.speedUp
-          ? 3 * (t / REEL.speedUp) ** 2 - 2 * (t / REEL.speedUp) ** 3
-          : 1 - (t - REEL.speedUp) / (1 - REEL.speedUp);
-      const motion = REEL.blur * Math.max(0, speed) ** 2;
-      cells.forEach((cell, i) => {
-        const away = Math.abs(ys[i] - offset) / h;
-        if (away > 1.5) return;
-        const u = Math.min(1, away / REEL.focusRange);
-        cell.style.opacity = String(1 - (1 - REEL.dim) * u);
-        const blur = Math.max(REEL.focusBlur * u, motion);
-        cell.style.filter = blur > 0.1 ? `blur(${blur.toFixed(1)}px)` : "";
-      });
-    };
-    const paint = () => {
-      if (spin !== this.spin) return;
-      this._paintFocus(Number(spin[0].currentTime ?? 0) / duration);
-      requestAnimationFrame(paint);
-    };
-    paint();
-
-    // a cancelled spin rejects, and a skipped one has already landed
-    spin[0].finished.then(() => spin === this.spin && this._land()).catch(() => {});
+    const name = this.renderRoot.querySelector("h1");
+    const canvas = this.renderRoot.querySelector("canvas.particles");
+    if (!name || !(canvas instanceof HTMLCanvasElement)) return;
+    // the name's font loads the first time it's used: wait for it, or the
+    // particles gather into the fallback font
+    await loadFont(name);
+    if (!this.particling) return;
+    const run = particles(canvas, from, sampleText(name, box));
+    this.particler = run;
+    // the real name fades in over the gathered particles, so the dots never
+    // show on their own
+    this.settleTimer = setTimeout(() => {
+      if (run === this.particler) this.settling = true;
+    }, PARTICLES.duration - PARTICLES.settle);
+    run.finished.then(() => run === this.particler && this._land());
   }
 
   /**
@@ -575,16 +309,11 @@ export class ThePresenting extends LitElement {
   }
 
   _land() {
-    this.spin.forEach((a) => a.cancel());
-    this.spin = [];
-    this.reel = null;
-    const run = this.scrambler;
-    this.scrambler = null;
-    run?.cancel();
-    this.scrambling = null;
+    clearTimeout(this.settleTimer);
     const flying = this.particler;
     this.particler = null;
     flying?.cancel();
+    this.settling = false;
     this.particling = false;
   }
 
@@ -607,6 +336,7 @@ export class ThePresenting extends LitElement {
     base,
     css`
       :host {
+        --settle: ${unsafeCSS(PARTICLES.settle)}ms;
         position: absolute;
         inset: 0;
         display: grid;
@@ -622,13 +352,13 @@ export class ThePresenting extends LitElement {
         line-height: 0.75;
       }
 
-      /* the letters change width as they flicker; keep the line centred */
-      h1.scramble {
-        white-space: pre-wrap;
+      /* laid out but unseen while particles gather it, then faded in over them */
+      .ghost {
+        opacity: 0;
       }
 
-      .ghost {
-        visibility: hidden;
+      h1 {
+        transition: opacity var(--settle) ease-out;
       }
 
       .particles {
@@ -677,29 +407,6 @@ export class ThePresenting extends LitElement {
         .stat {
           animation-name: fade-in;
         }
-      }
-
-      /* The strip scrolls as one piece. Each cell is a full-screen box laid
-         out exactly like the landed name, placed
-         along the strip by its own translateY, so the cell at 0 sits on the
-         same spot the name then lands on. */
-      .reel {
-        position: absolute;
-        inset: 0;
-        overflow: hidden;
-      }
-
-      .strip {
-        position: absolute;
-        inset: 0;
-        will-change: transform;
-      }
-
-      .cell {
-        position: absolute;
-        inset: 0;
-        display: grid;
-        place-content: center;
       }
 
       .fade {
